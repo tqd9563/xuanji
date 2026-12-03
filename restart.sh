@@ -10,19 +10,9 @@ if [ "${XUANJI_DISPATCH:-}" = "1" ]; then
   exit 1
 fi
 
-# 与常驻后端用同一个 Node:launchd plist 里写死了安装时的 node 路径,
-# 而用户终端的 nvm 默认版本可能不同(可能连 pnpm 都没有,且 native 模块 ABI 对不上)
-PLIST="$HOME/Library/LaunchAgents/com.xuanji.backend.plist"
-NODE_BIN=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$PLIST" 2>/dev/null || true)
-if [ -z "$NODE_BIN" ] || [ ! -x "$NODE_BIN" ]; then
-  echo "✗ 读不到后端 Node 路径($PLIST),先执行 pnpm --dir code/backend launchd:install" >&2
-  exit 1
-fi
-export PATH="$(dirname "$NODE_BIN"):$PATH"
-if ! command -v pnpm >/dev/null; then
-  echo "✗ $(dirname "$NODE_BIN") 下没有 pnpm,执行:$(dirname "$NODE_BIN")/npm i -g pnpm" >&2
-  exit 1
-fi
+# 与常驻后端用同一个 Node(终端的 nvm 默认版本可能不同,native 模块 ABI 会对不上)
+source code/backend/scripts/backend-node.sh
+use_backend_node || { echo "✗ 无法确定后端 Node,中止" >&2; exit 1; }
 echo "» Node $(node -v) / pnpm $(pnpm -v)(与后端一致)"
 
 echo "» 同步依赖…"
@@ -31,6 +21,12 @@ pnpm --dir code/frontend install --frozen-lockfile --prefer-offline
 
 echo "» 构建前端(含 tsc --noEmit,失败则不重启)…"
 pnpm --dir code/frontend build
+
+echo "» 检查 native 模块(加载不了则不重启,旧进程继续服务)…"
+if ! check_native_modules code/backend; then
+  echo "✗ better-sqlite3 在 Node $(node -v) 下加载失败,未重启后端" >&2
+  exit 1
+fi
 
 echo "» 重启后端…"
 launchctl kickstart -k "gui/$(id -u)/com.xuanji.backend"
