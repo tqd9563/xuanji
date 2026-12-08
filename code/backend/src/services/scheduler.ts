@@ -14,6 +14,8 @@ import { createDispatch } from './dispatch.js';
 import { notifyMac } from '../adapters/notify.js';
 import type { Storage } from '../storage/db.js';
 import type { ScheduledJob, ScheduledJobKind, ScheduledRun } from '../types.js';
+import type { NotifyBotService } from './lark/notify-bots.js';
+import { notifyDispatchOpts } from './lark/notify-tool.js';
 
 const GRACE_MS = 30 * 60_000;
 const FUSE_THRESHOLD = 3;
@@ -31,6 +33,8 @@ export interface CreateJobInput {
   runAt?: number;
   /** kind='cron' 必填,croner 语法 */
   cronExpr?: string;
+  /** 飞书通知机器人 id 或 'none';省略 = 'none' */
+  notifyBot?: string;
 }
 
 /** PATCH 用:每个字段 undefined = 不改,null = 显式清空(仅可空字段接受) */
@@ -43,14 +47,19 @@ export interface UpdateJobInput {
   maxBudgetUsd?: number | null;
   runAt?: number | null;
   cronExpr?: string | null;
+  notifyBot?: string;
 }
 
 export class SchedulerService {
   private storage: Storage;
   private crons = new Map<string, Cron>();
 
-  constructor(storage: Storage) {
+  /** 通知机器人服务;不传(单测)时到点不注入 notify_user */
+  private notifyBots?: NotifyBotService;
+
+  constructor(storage: Storage, notifyBots?: NotifyBotService) {
     this.storage = storage;
+    this.notifyBots = notifyBots;
   }
 
   /** 启动时加载全部待执行/挂起任务并重新注册触发器;server 重启不丢任务 */
@@ -88,6 +97,7 @@ export class SchedulerService {
       resultSessionId: null,
       lastError: null,
       nextRunAt: null,
+      notifyBot: input.notifyBot ?? 'none',
     });
     const job = this.storage.getScheduledJob(id);
     if (!job) throw new Error('创建后读取失败');
@@ -117,6 +127,7 @@ export class SchedulerService {
       maxBudgetUsd: patch.maxBudgetUsd !== undefined ? (patch.maxBudgetUsd ?? null) : job.maxBudgetUsd,
       runAt: patch.runAt !== undefined ? (patch.runAt ?? null) : job.runAt,
       cronExpr: patch.cronExpr !== undefined ? (patch.cronExpr ?? null) : job.cronExpr,
+      notifyBot: patch.notifyBot ?? job.notifyBot,
       status: revives,
       consecutiveFailures: revives === 'pending' && job.status !== 'pending' ? 0 : job.consecutiveFailures,
       lastError: revives === 'pending' && job.status !== 'pending' ? null : job.lastError,
@@ -285,6 +296,8 @@ export class SchedulerService {
       model: job.model ?? undefined,
       permissionMode: job.permissionMode,
       name: job.name,
+      // 飞书通知:解析出机器人就注入 notify_user 工具,否则只追加一句「未配置」
+      ...(this.notifyBots ? notifyDispatchOpts(this.notifyBots, job) : {}),
     });
 
     const unsub = session.subscribe((e) => {

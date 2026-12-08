@@ -54,13 +54,25 @@ export function parseCliJson<T>(stdout: string): LarkResult<T> {
   }
 }
 
-/** 执行一次 lark-cli 调用;stdin 用于传大段 JSON(卡片内容),避免进程参数里出现长串 */
-export function larkCall<T = unknown>(args: string[], stdin?: string, opts: { cwd?: string } = {}): Promise<LarkResult<T>> {
+interface RawRun {
+  /** 进程退出码;spawn 失败 / 超时为 null */
+  code: number | null;
+  out: string;
+  err: string;
+  /** 进程级错误(启动失败、超时) */
+  fail?: string;
+}
+
+/**
+ * 跑一次 lark-cli,原样交回 stdout / stderr / 退出码。profile 缺省为飞书中控那份(LARK_PROFILE);
+ * 通知机器人各用各的配置档,经 profile 指定。stdin 用于传卡片 JSON 与 app_secret,避免它们出现在进程参数里。
+ */
+function larkRaw(args: string[], stdin?: string, opts: { cwd?: string; profile?: string | null } = {}): Promise<RawRun> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
     let done = false;
-    const finish = (r: LarkResult<T>) => {
+    const finish = (r: RawRun) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -68,27 +80,38 @@ export function larkCall<T = unknown>(args: string[], stdin?: string, opts: { cw
     };
     let child: ChildProcess;
     try {
-      child = spawn(BIN, ['--profile', LARK_PROFILE, ...args], { stdio: ['pipe', 'pipe', 'pipe'], cwd: opts.cwd });
+      // profile = null:配置档管理类命令(profile list/add/remove)不带全局 --profile
+      const pre = opts.profile === null ? [] : ['--profile', opts.profile ?? LARK_PROFILE];
+      child = spawn(BIN, [...pre, ...args], { stdio: ['pipe', 'pipe', 'pipe'], cwd: opts.cwd });
     } catch (e) {
-      return finish({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      return finish({ code: null, out, err, fail: e instanceof Error ? e.message : String(e) });
     }
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
-      finish({ ok: false, error: `lark-cli 超时(${CALL_TIMEOUT_MS / 1000}s)` });
+      finish({ code: null, out, err, fail: `lark-cli 超时(${CALL_TIMEOUT_MS / 1000}s)` });
     }, CALL_TIMEOUT_MS);
     child.stdout?.on('data', (b: Buffer) => (out += b.toString()));
     child.stderr?.on('data', (b: Buffer) => (err += b.toString()));
-    child.on('error', (e) => finish({ ok: false, error: e.message }));
-    child.on('close', () => {
-      const r = parseCliJson<T>(out);
-      if (!r.ok && r.error === 'lark-cli 无输出') {
-        const env = parseCliJson<T>(err);
-        return finish(env.ok ? { ok: false, error: err.trim().slice(0, 200) } : env);
-      }
-      finish(r);
-    });
+    child.on('error', (e) => finish({ code: null, out, err, fail: e.message }));
+    child.on('close', (code) => finish({ code, out, err }));
     child.stdin?.end(stdin ?? '');
   });
+}
+
+/** 执行一次 lark-cli 调用;stdin 用于传大段 JSON(卡片内容),避免进程参数里出现长串 */
+export async function larkCall<T = unknown>(
+  args: string[],
+  stdin?: string,
+  opts: { cwd?: string; profile?: string } = {},
+): Promise<LarkResult<T>> {
+  const { out, err, fail } = await larkRaw(args, stdin, opts);
+  if (fail) return { ok: false, error: fail };
+  const r = parseCliJson<T>(out);
+  if (!r.ok && r.error === 'lark-cli 无输出') {
+    const env = parseCliJson<T>(err);
+    return env.ok ? { ok: false, error: err.trim().slice(0, 200) } : env;
+  }
+  return r;
 }
 
 // ---------- 一次性调用 ----------
@@ -103,6 +126,28 @@ export function sendCard(chatId: string, card: object, idempotencyKey?: string) 
   const args = ['im', '+messages-send', '--as', 'bot', '--chat-id', chatId, '--msg-type', 'interactive', '--content', '-'];
   if (idempotencyKey) args.push('--idempotency-key', idempotencyKey.slice(0, 50));
   return larkCall<SentMessage>(args, JSON.stringify(card));
+}
+
+/** 收件人:有单聊 chat_id 用 chat_id,否则用该应用下的 open_id(由飞书自动开单聊) */
+export interface LarkRecipient {
+  chatId?: string;
+  openId?: string;
+}
+
+/** 用指定配置档(通知机器人)发卡片给某个人 */
+export function sendCardAs(profile: string, to: LarkRecipient, card: object) {
+  const target = to.chatId ? ['--chat-id', to.chatId] : to.openId ? ['--user-id', to.openId] : null;
+  if (!target) return Promise.resolve<LarkResult<SentMessage>>({ ok: false, error: '没有接收人' });
+  return larkCall<SentMessage>(
+    ['im', '+messages-send', '--as', 'bot', ...target, '--msg-type', 'interactive', '--content', '-'],
+    JSON.stringify(card),
+    { profile },
+  );
+}
+
+/** 用指定配置档发一句 markdown(绑定成功回执) */
+export function sendMarkdownAs(profile: string, chatId: string, markdown: string) {
+  return larkCall<SentMessage>(['im', '+messages-send', '--as', 'bot', '--chat-id', chatId, '--markdown', '-'], markdown, { profile });
 }
 
 /** 发纯文本(用 markdown 富文本,支持加粗与代码) */
@@ -135,10 +180,136 @@ export interface BotInfo {
   app_name: string;
   open_id: string;
   activate_status?: number;
+  avatar_url?: string;
 }
 
-export function botInfo() {
-  return larkCall<BotInfo>(['api', 'GET', '/open-apis/bot/v3/info', '--as', 'bot']);
+/** 机器人名称 / 头像。只能用该机器人自己的凭证读(用别的应用查会权限不足) */
+export function botInfo(profile?: string) {
+  return larkCall<BotInfo>(['api', 'GET', '/open-apis/bot/v3/info', '--as', 'bot'], undefined, { profile });
+}
+
+// ---------- 配置档(通知机器人) ----------
+
+export interface CliProfile {
+  name: string;
+  appId: string;
+  /** 已登录的用户名(有用户登录身份时才有) */
+  user?: string;
+}
+
+/** `profile list` 输出是 JSON 数组(不是 {ok,data} 信封) */
+export function parseProfileList(stdout: string): CliProfile[] {
+  const text = stdout.trim();
+  const start = text.indexOf('[');
+  if (start < 0) return [];
+  try {
+    const arr = JSON.parse(text.slice(start)) as { name?: unknown; appId?: unknown; user?: unknown }[];
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((p) => typeof p?.name === 'string' && typeof p?.appId === 'string')
+      .map((p) => ({ name: p.name as string, appId: p.appId as string, ...(typeof p.user === 'string' && p.user ? { user: p.user } : {}) }));
+  } catch {
+    return [];
+  }
+}
+
+export async function listProfiles(): Promise<CliProfile[]> {
+  const r = await larkRaw(['profile', 'list'], undefined, { profile: null });
+  return parseProfileList(r.out);
+}
+
+/** 纯文本输出的写命令(profile add / remove):退出码 0 即成功,失败取错误信封的 message */
+function plainResult(r: RawRun): LarkResult {
+  if (r.fail) return { ok: false, error: r.fail };
+  if (r.code === 0) return { ok: true };
+  const env = parseCliJson(r.out.trim() ? r.out : r.err);
+  return { ok: false, error: env.error ?? (r.err || r.out).trim().slice(0, 200), errorType: env.errorType };
+}
+
+/**
+ * 新建配置档。app_secret 只经 stdin 交给 lark-cli(由它存进 keychain),不进进程参数、不落璇玑任何地方。
+ * 不带 --use:不切换用户当前生效的配置档。
+ */
+export async function addProfile(name: string, appId: string, appSecret: string): Promise<LarkResult> {
+  return plainResult(await larkRaw(['profile', 'add', '--name', name, '--app-id', appId, '--app-secret-stdin'], appSecret, { profile: null }));
+}
+
+/** 删除配置档(连同其凭证)。只用于璇玑自己建的那些 */
+export async function removeProfile(name: string): Promise<LarkResult> {
+  return plainResult(await larkRaw(['profile', 'remove', name], undefined, { profile: null }));
+}
+
+/** `auth status --json` 里的用户登录身份 open_id(配置档登录过用户时才有) */
+export function parseUserOpenId(stdout: string): string | null {
+  const text = stdout.trim();
+  const start = text.indexOf('{');
+  if (start < 0) return null;
+  try {
+    const j = JSON.parse(text.slice(start)) as { identities?: { user?: { openId?: unknown } } };
+    const id = j.identities?.user?.openId;
+    return typeof id === 'string' && id.startsWith('ou_') ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function userOpenId(profile: string): Promise<string | null> {
+  const r = await larkRaw(['auth', 'status', '--json'], undefined, { profile });
+  return parseUserOpenId(r.out);
+}
+
+// ---------- 限时消费(通知机器人绑定接收人) ----------
+
+/**
+ * 限时消费一个 EventKey(`--timeout`),到时或 stop() 即结束;用于通知机器人的 /bind 绑定码。
+ * onEnd 的 error 为 lark-cli 错误信封里的原因(如另一个接收方占着、事件未在开发者后台开启)。
+ */
+export function consumeFor(
+  profile: string,
+  eventKey: string,
+  timeoutSec: number,
+  onEvent: (e: Record<string, unknown>) => void,
+  onEnd: (error?: string) => void,
+): Consumer {
+  let errBuf = '';
+  let outBuf = '';
+  let child: ChildProcess | null = null;
+  try {
+    child = spawn(BIN, ['--profile', profile, 'event', 'consume', eventKey, '--as', 'bot', '--timeout', `${timeoutSec}s`], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  } catch (e) {
+    queueMicrotask(() => onEnd(e instanceof Error ? e.message : String(e)));
+    return { stop() {} };
+  }
+  child.stdout?.on('data', (b: Buffer) => {
+    outBuf += b.toString();
+    let i: number;
+    while ((i = outBuf.indexOf('\n')) >= 0) {
+      const line = outBuf.slice(0, i).trim();
+      outBuf = outBuf.slice(i + 1);
+      if (!line) continue;
+      try {
+        onEvent(JSON.parse(line) as Record<string, unknown>);
+      } catch {
+        /* 非 JSON 行忽略 */
+      }
+    }
+  });
+  child.stderr?.on('data', (b: Buffer) => (errBuf += b.toString()));
+  child.on('error', (e) => (errBuf += `\n${e.message}`));
+  child.on('close', () => {
+    child = null;
+    const env = parseCliJson(errBuf);
+    onEnd(!env.ok && env.errorType ? env.error : undefined);
+  });
+  return {
+    stop() {
+      child?.stdin?.end();
+      const c = child;
+      setTimeout(() => c?.kill('SIGTERM'), 3_000).unref();
+    },
+  };
 }
 
 // ---------- 常驻长连接 ----------

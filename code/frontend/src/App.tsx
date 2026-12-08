@@ -5,6 +5,7 @@ import { digitOf, NAVS, stepView } from '@/lib/nav';
 import { setPalette, cn } from '@/lib/utils';
 import { ConfirmHost, MdWarmup, ToastHost, toast } from '@/components/shared';
 import { Settings } from '@/components/Settings';
+import { OPEN_SETTINGS_EVENT } from '@/lib/notify-bots';
 import { useLive2d } from '@/lib/live2d';
 import { Live2dStage } from '@/components/Live2dStage';
 import { useWallpaper, wallSrcUrl, wallStateLabel } from '@/lib/wallpaper';
@@ -45,7 +46,17 @@ export default function App() {
   const { data: projectsData } = usePoll(api.projects, 60_000);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** 打开设置时直接落到的分区(终端浮层的 ⚙ 用);null = 停在上次的分区 */
-  const [settingsSec, setSettingsSec] = useState<'term' | null>(null);
+  const [settingsSec, setSettingsSec] = useState<'term' | 'lark' | null>(null);
+  // 其它视图请求把设置开到某个分区(定时任务弹窗的「管理通知机器人…」→ 设置 › 飞书)
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const sec = (e as CustomEvent<{ sec?: string }>).detail?.sec;
+      setSettingsSec(sec === 'lark' || sec === 'term' ? sec : null);
+      setSettingsOpen(true);
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, []);
   const localPrefs = useLocalPrefs();
   const wallUrl = wallSrcUrl(wall);
 

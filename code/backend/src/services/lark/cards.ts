@@ -622,6 +622,19 @@ export function helpCard(botName: string, currentName?: string): object {
   return card(`${botName}能做什么`, 'blue', els);
 }
 
+/** 定时任务提醒级别:agent 三选一,决定卡片顶色 */
+export type ReminderLevel = 'info' | 'warn' | 'error';
+export const REMINDER_TEMPLATE: Record<ReminderLevel, Template> = { info: 'blue', warn: 'orange', error: 'red' };
+
+/**
+ * 定时任务会话经通知机器人发给用户的提醒卡(DESIGN.md「定时任务飞书通知」,用户 2026-12-07 定稿):
+ * header 只有标题(= 任务名)+ 级别色,body 只有 agent 写的一段 Markdown。
+ * 无副标题、无项目 tag、无底部 note、无按钮——agent 只传「级别 + 正文」,长相由这里固定。
+ */
+export function reminderCard(title: string, level: ReminderLevel, markdown: string): object {
+  return card(clip(title.trim() || '璇玑', 60), REMINDER_TEMPLATE[level] ?? 'blue', [md(markdown)]);
+}
+
 export function infoCard(title: string, body: string, template: Template = 'blue'): object {
   return card(title, template, [text(body)]);
 }

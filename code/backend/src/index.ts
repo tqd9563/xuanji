@@ -18,9 +18,12 @@ import { SysmonSampler } from './services/sysmon/sampler.js';
 import { sweepIdleDispatches } from './services/dispatch.js';
 import { TerminalManager } from './services/terminal.js';
 import { LarkBridge } from './services/lark/bridge.js';
+import { NotifyBotService } from './services/lark/notify-bots.js';
 
 const storage = new Storage(config.dataDir);
-const scheduler = new SchedulerService(storage);
+// 通知机器人:定时任务会话经它私聊用户(凭证由 lark-cli 配置档保管)
+const notifyBots = new NotifyBotService(storage);
+const scheduler = new SchedulerService(storage, notifyBots);
 // 系统监控:有页面订阅才采;「无人查看时暂停」关掉时常驻
 const sysmon = new SysmonSampler(storage);
 sysmon.start();
@@ -51,7 +54,7 @@ void warmModelCatalog(storage)
 
 const app = new Hono();
 
-app.route('/api', createApi(storage, scheduler, sysmon, terminals, lark));
+app.route('/api', createApi(storage, scheduler, sysmon, terminals, lark, notifyBots));
 
 // 看板娘模型文件。必须注册在下面的 SPA 兜底(app.get('*'))之前,否则会被兜底吃掉,
 // 前端拿到 200 + text/html 冒充 moc3,报错含糊难查(同 /assets/* 那条的教训)。

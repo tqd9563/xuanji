@@ -5,11 +5,13 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/api/client';
-import type { Replay, ScheduledJob, ScheduledRun } from '@/api/types';
+import type { NotifyBotsList, Replay, ScheduledJob, ScheduledRun } from '@/api/types';
 import { usePoll } from '@/lib/hooks';
 import { setDispatchIntent } from '@/lib/dispatch';
 import { CompactionCard, confirmBox, Drawer, Empty, Md, PrLinkCard, toast, ToolCard } from '@/components/shared';
 import { DropUp } from '@/components/DropUp';
+import { LbAva, NotifyBotDD } from '@/components/LarkBots';
+import { initialNotify, NOTIFY_BOTS_CHANGED, OPEN_SETTINGS_EVENT, resolveNotify } from '@/lib/notify-bots';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -152,9 +154,11 @@ interface ModalState {
   customDate: string;
   cronChip: string;
   cronExpr: string;
+  /** 飞书通知:机器人 id 或 'none';null = 新建且机器人列表还没到,到了按当前默认预选 */
+  notify: string | null;
 }
 
-function initialModalState(cwdOptions: string[], job?: ScheduledJob): ModalState {
+function initialModalState(cwdOptions: string[], bots: NotifyBotsList | null, job?: ScheduledJob): ModalState {
   if (job) {
     const isKnownCron = job.cronExpr ? CRON_CHIPS.some(([c]) => c === job.cronExpr) : false;
     return {
@@ -169,6 +173,7 @@ function initialModalState(cwdOptions: string[], job?: ScheduledJob): ModalState
       customDate: job.runAt ? toLocalInputValue(new Date(job.runAt)) : '',
       cronChip: isKnownCron ? job.cronExpr! : 'custom',
       cronExpr: job.cronExpr ?? CRON_CHIPS[0]![0],
+      notify: job.notifyBot ?? 'none',
     };
   }
   return {
@@ -183,6 +188,7 @@ function initialModalState(cwdOptions: string[], job?: ScheduledJob): ModalState
     customDate: '',
     cronChip: '0 9 * * *',
     cronExpr: '0 9 * * *',
+    notify: bots ? initialNotify(bots) : null,
   };
 }
 
@@ -199,16 +205,21 @@ const labelStyle = {
 function JobModal({
   job,
   cwdOptions,
+  bots,
   onClose,
   onSaved,
 }: {
   job: ScheduledJob | 'new';
   cwdOptions: string[];
+  bots: NotifyBotsList | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const editing = job !== 'new';
-  const [s, setS] = useState<ModalState>(() => initialModalState(cwdOptions, editing ? job : undefined));
+  const [s, setS] = useState<ModalState>(() => initialModalState(cwdOptions, bots, editing ? job : undefined));
+  // 新建时预选当前默认机器人;列表晚到就等它到了再定,用户已经动过则不覆盖
+  const notify = s.notify ?? initialNotify(bots);
+  const nr = resolveNotify(notify, bots);
   const [busy, setBusy] = useState(false);
   const patch = (p: Partial<ModalState>) => setS((prev) => ({ ...prev, ...p }));
 
@@ -254,6 +265,7 @@ function JobModal({
           maxBudgetUsd: s.budget ?? null,
           runAt: s.kind === 'once' ? (runAt ?? null) : null,
           cronExpr: s.kind === 'cron' ? cronExpr : null,
+          notifyBot: notify,
         });
         toast('任务已更新');
       } else {
@@ -267,6 +279,7 @@ function JobModal({
           maxBudgetUsd: s.budget,
           runAt: s.kind === 'once' ? runAt : undefined,
           cronExpr: s.kind === 'cron' ? cronExpr : undefined,
+          notifyBot: notify,
         });
         toast('任务已保存,到点后端自动执行 ✓');
       }
@@ -400,6 +413,31 @@ function JobModal({
               <div className="hint">超限自动停,防无人值守跑飞</div>
             </div>
           </div>
+
+          <div className="mfield lb-notify">
+            <label>飞书通知</label>
+            <NotifyBotDD
+              value={notify}
+              list={bots}
+              onChange={(v) => patch({ notify: v })}
+              onManage={() => {
+                onClose();
+                window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: { sec: 'lark' } }));
+              }}
+            />
+            {nr.kind === 'gone' ? (
+              <div className="notice-amber">
+                <span>⚠</span>
+                <span>
+                  所选机器人「{nr.goneName}」已移除,将改用默认({nr.bot?.name ?? '璇玑'})。
+                </span>
+              </div>
+            ) : nr.kind === 'none' ? (
+              <div className="hint">会话拿不到飞书发送通道;任务描述里写了「提醒我」也发不出去</div>
+            ) : (
+              <div className="hint">会话需要通知你时,经「{nr.bot.name}」私聊你;发不发、何时发由任务描述决定</div>
+            )}
+          </div>
         </div>
         <div className="modal-foot">
           <span className="msummary">
@@ -423,6 +461,12 @@ function JobModal({
 export function Crons() {
   const { data, refresh } = usePoll(api.schedules, 15_000);
   const { data: projectsData } = usePoll(api.projects, 60_000);
+  // 通知机器人列表:详情「通知」项与弹窗下拉共用;设置里改了之后立即重拉
+  const { data: bots, refresh: refreshBots } = usePoll(api.notifyBots, 30_000);
+  useEffect(() => {
+    window.addEventListener(NOTIFY_BOTS_CHANGED, refreshBots);
+    return () => window.removeEventListener(NOTIFY_BOTS_CHANGED, refreshBots);
+  }, [refreshBots]);
   const cwdOptions = useMemo(() => (projectsData?.projects ?? []).map((p) => p.path), [projectsData]);
 
   const [filter, setFilter] = useState<Filter>('all');
@@ -549,13 +593,6 @@ export function Crons() {
       </div>
 
       <div className="panel">
-        <div className="panel-head">
-          <h2>璇玑调度</h2>
-          <span className="sub">croner 调度 · 定义与运行历史存 SQLite · 预算超限 / 连续失败熔断</span>
-        </div>
-        <div className="sys-note">
-          到点运行 = 创建一个真实派发会话:运行中 / 需审批 / 已完成的实例会同步出现在「会话」看板,审批可直接在会话页处理;此处的「结果会话」链接跳转同一份只读回放,不新开会话查询。
-        </div>
         {filtered.length === 0 && (
           <Empty>
             <p>{jobs.length === 0 ? '还没有定时任务。' : '该分类下暂无任务。'}</p>
@@ -566,6 +603,7 @@ export function Crons() {
             const { when, rel } = whenOf(job);
             const open = openIds.has(job.id);
             const cached = runsCache[job.id];
+            const nr = resolveNotify(job.notifyBot, bots);
             const whenColor =
               job.status === 'fused' || job.status === 'missed' || job.status === 'canceled' || job.status === 'paused'
                 ? 'var(--faint)'
@@ -650,6 +688,24 @@ export function Crons() {
                         </button>
                       </div>
                     )}
+                    {nr.kind === 'gone' && (
+                      <div className="notice-amber">
+                        <span>⚠</span>
+                        <span>
+                          所选机器人「{nr.goneName}」已移除,将改用默认({nr.bot?.name ?? '璇玑'})。
+                        </span>
+                        <button
+                          className="btn btn-sm"
+                          style={{ marginLeft: 'auto' }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setModalJob(job);
+                          }}
+                        >
+                          改选
+                        </button>
+                      </div>
+                    )}
                     <div className="cron-meta">
                       <span>
                         目录 <b className="mono">{job.cwd}</b>
@@ -662,6 +718,19 @@ export function Crons() {
                       </span>
                       <span>
                         预算 <b>{job.maxBudgetUsd != null ? `$${job.maxBudgetUsd} / 次` : '不限'}</b>
+                      </span>
+                      <span>
+                        通知{' '}
+                        {nr.kind === 'none' ? (
+                          <b>不通过飞书</b>
+                        ) : nr.bot ? (
+                          <b>
+                            <LbAva bot={nr.bot} size="xs" />
+                            {nr.bot.name}
+                          </b>
+                        ) : (
+                          <b>默认机器人</b>
+                        )}
                       </span>
                       <span>
                         执行 <b>Agent SDK 会话</b>
@@ -809,7 +878,7 @@ export function Crons() {
         </div>
       </div>
 
-      {modalJob && <JobModal job={modalJob} cwdOptions={cwdOptions} onClose={() => setModalJob(null)} onSaved={refresh} />}
+      {modalJob && <JobModal job={modalJob} cwdOptions={cwdOptions} bots={bots} onClose={() => setModalJob(null)} onSaved={refresh} />}
 
       <Drawer
         open={drawerOpen}
