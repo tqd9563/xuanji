@@ -30,7 +30,11 @@ if (config.delegateEnabled) {
     storage,
     adapters: new Map([[gemini.id, gemini]]),
     rootDir: config.delegationsDir,
-    timeoutMs: Math.max(1, config.delegateTimeoutMin) * 60_000,
+    // 每次委派现读设置:在 设置 › 委派 里改完,下一次委派即生效
+    settings: () => {
+      const d = readPrefs(storage).delegate;
+      return { maxCalls: d.maxCalls, timeoutMs: d.timeoutMin * 60_000, agents: { gemini: d.gemini } };
+    },
   });
   // 外部 agent 是独立进程组,后端被终止时不会跟着走:先把它们带走,再把同一个信号原样发回给自己。
   // 用 once + 重发而不是 exit(0),退出方式仍是「被信号终止」,不改变 launchd「非正常退出才重启」的语义。

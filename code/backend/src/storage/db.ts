@@ -67,7 +67,9 @@ export const delegationsTable = sqliteTable('delegations', {
   brief: text('brief').notNull(),
   /** 外部 agent 自己的会话 id,续接用 */
   agentSessionId: text('agent_session_id'),
-  /** running | ok | failed | aborted */
+  /** Claude 那次工具调用的 id:回放时把转录里的工具调用对回这条记录 */
+  toolUseId: text('tool_use_id'),
+  /** running | ok | failed | aborted | refused(没点名等原因被拒,没有真正发出) */
   status: text('status').notNull(),
   /** 失败分类:auth | timeout | api | empty */
   failure: text('failure'),
@@ -353,7 +355,7 @@ export class Storage {
       CREATE TABLE IF NOT EXISTS delegations (
         id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, round INTEGER NOT NULL, session_id TEXT,
         agent TEXT NOT NULL, scene TEXT NOT NULL, cwd TEXT NOT NULL, user_text TEXT NOT NULL, brief TEXT NOT NULL,
-        agent_session_id TEXT, status TEXT NOT NULL, failure TEXT, message TEXT,
+        agent_session_id TEXT, tool_use_id TEXT, status TEXT NOT NULL, failure TEXT, message TEXT,
         answer_path TEXT, draft_path TEXT, model TEXT, tool_calls INTEGER, duration_ms INTEGER,
         created_at INTEGER NOT NULL, finished_at INTEGER
       );
@@ -432,6 +434,7 @@ export class Storage {
       'ALTER TABLE dispatches ADD COLUMN last_state TEXT',
       'ALTER TABLE dispatches ADD COLUMN last_output_at INTEGER',
       'ALTER TABLE dispatches ADD COLUMN activity TEXT',
+      'ALTER TABLE delegations ADD COLUMN tool_use_id TEXT',
     ]) {
       try {
         this.sqlite.exec(ddl);
@@ -443,19 +446,26 @@ export class Storage {
 
   // ---------- 委派记录 ----------
 
-  createDelegation(row: Omit<Delegation, 'status' | 'failure' | 'message' | 'answerPath' | 'draftPath' | 'model' | 'toolCalls' | 'durationMs' | 'finishedAt' | 'agentSessionId'>): Delegation {
+  createDelegation(
+    row: Omit<Delegation, 'status' | 'failure' | 'message' | 'answerPath' | 'draftPath' | 'model' | 'toolCalls' | 'durationMs' | 'finishedAt' | 'agentSessionId' | 'toolUseId'> & {
+      toolUseId?: string | null;
+      status?: string;
+      message?: string | null;
+    },
+  ): Delegation {
     const full: Delegation = {
       ...row,
       agentSessionId: null,
-      status: 'running',
+      toolUseId: row.toolUseId ?? null,
+      status: row.status ?? 'running',
       failure: null,
-      message: null,
+      message: row.message ?? null,
       answerPath: null,
       draftPath: null,
       model: null,
       toolCalls: null,
       durationMs: null,
-      finishedAt: null,
+      finishedAt: row.status && row.status !== 'running' ? row.createdAt : null,
     };
     this.orm.insert(delegationsTable).values(full).run();
     return full;
@@ -480,6 +490,11 @@ export class Storage {
   }
 
   /** 一条续接链上已有的最大轮次(没有记录时为 0) */
+  countDelegations(): number {
+    const r = this.sqlite.prepare("SELECT COUNT(*) AS n FROM delegations WHERE status != 'refused'").get() as { n: number };
+    return r.n;
+  }
+
   delegationRounds(threadId: string): number {
     const rows = this.orm.select().from(delegationsTable).where(eq(delegationsTable.threadId, threadId)).all();
     return rows.reduce((m, r) => Math.max(m, r.round), 0);

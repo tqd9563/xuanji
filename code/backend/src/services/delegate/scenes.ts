@@ -14,7 +14,10 @@ export const SCENE_IDS: readonly SceneId[] = ['check', 'plan', 'write', 'ask'];
 
 interface Scene {
   id: SceneId;
+  /** 中文名:写给 Claude 看的说明里用 */
   label: string;
+  /** 英文短标签:界面卡片与看板活动摘要里用(2026-12-11 原型评审定) */
+  tag: string;
   /** 首次调用时的角色与输出格式说明 */
   first: string;
   /** 续接(同一 agent 会话再来一轮)时的说明;空串 = 续接时不再重复角色说明 */
@@ -33,6 +36,7 @@ const SCENES: Record<SceneId, Scene> = {
   check: {
     id: 'check',
     label: '审方案',
+    tag: 'review',
     resumable: true,
     draft: false,
     first: `下面这份方案请你当顾问看一遍。写方案的一方容易过于自信,把没查过的事说成事实。
@@ -51,6 +55,7 @@ const SCENES: Record<SceneId, Scene> = {
   plan: {
     id: 'plan',
     label: '独立出方案',
+    tag: 'plan',
     resumable: false,
     draft: false,
     first: `这一轮你只出方案。只照下面的任务和背景独立想,不用猜别人会怎么做;拿不准的直说,不编。
@@ -65,6 +70,7 @@ const SCENES: Record<SceneId, Scene> = {
   write: {
     id: 'write',
     label: '写文档',
+    tag: 'doc',
     resumable: true,
     draft: true,
     first: `你是这次文档任务的执笔人。文档里每一处事实(命令、端口、路径、文件名、功能、版本要求)都必须先在项目目录里核对过再写;核对不了的不要写进正文,列到“没核实的”里。不要编造项目里不存在的功能、命令或徽章。
@@ -81,6 +87,7 @@ const SCENES: Record<SceneId, Scene> = {
   ask: {
     id: 'ask',
     label: '随便问',
+    tag: 'ask',
     resumable: true,
     draft: false,
     first: `下面是另一个助手替用户来问你的,请直接回答。

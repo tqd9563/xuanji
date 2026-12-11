@@ -28,8 +28,6 @@ export const config = {
    * 不放项目目录是为了不污染 git 状态、不被同目录的后续会话继承。验收环境用环境变量指到别处以免与生产混放。
    */
   delegationsDir: process.env.XUANJI_DELEGATIONS_DIR ?? path.join(os.homedir(), '.xuanji', 'delegations'),
-  /** 单次委派的硬超时(分钟)。阶段 0 实测三次任务耗时 81s–450s,15 分钟留有余量 */
-  delegateTimeoutMin: Number(process.env.XUANJI_DELEGATE_TIMEOUT_MIN ?? 15),
   /** 设为 off 可整体关闭委派(不注入工具、不识别点名) */
   delegateEnabled: process.env.XUANJI_DELEGATE !== 'off',
   /**
