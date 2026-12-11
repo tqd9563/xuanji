@@ -52,7 +52,7 @@ export interface AgentSession {
 export type ReplayEvent =
   | { kind: 'user'; text: string; ts?: string }
   | { kind: 'assistant'; text: string; model?: string; ts?: string }
-  | { kind: 'tool'; name: string; input: string; output?: string; isError?: boolean }
+  | { kind: 'tool'; id?: string; name: string; input: string; output?: string; isError?: boolean }
   | { kind: 'raw'; type: string; json: string }
   | {
       /** PR/MR 链接:同一 URL 的多条 pr-link 事件已在 adapter 合并成一条 */
@@ -416,6 +416,82 @@ export interface AccountPrefs {
   monitor: MonitorPrefs;
   terminal: TerminalPrefs;
   lark: LarkPrefs;
+  delegate: DelegatePrefs;
+}
+
+/** 委派外部 agent(账户):与后端 services/prefs.ts 的 DelegatePrefs 对应 */
+export interface DelegatePrefs {
+  gemini: { enabled: boolean; model: string };
+  maxCalls: 1 | 2 | 3 | 5;
+  timeoutMin: 5 | 15 | 30;
+}
+
+/** 委派过程记录的一行:与后端 services/delegate/delegate.ts 的 LogEntry 对应 */
+export interface DelegationLogEntry {
+  t: number;
+  id: string;
+  name: string;
+  detail: string;
+  ok: boolean | null;
+  why?: string;
+}
+
+/** 委派视图:派发通道的 delegate 事件与 GET /api/delegations 共用,对应后端 DelegationView */
+export interface DelegationView {
+  id: string;
+  threadId: string;
+  round: number;
+  toolUseId: string | null;
+  agent: string;
+  agentLabel: string;
+  scene: string;
+  state: 'running' | 'ok' | 'failed' | 'aborted' | 'refused';
+  failure: string | null;
+  message: string | null;
+  userText: string;
+  brief: string;
+  startedAt: number;
+  durationMs: number;
+  toolCalls: number;
+  model: string | null;
+  log: DelegationLogEntry[];
+  answer: string | null;
+  answerBytes: number | null;
+  answerPath: string | null;
+  draft: { path: string; lines: number } | null;
+}
+
+export interface DelegateAgentStatus {
+  id: string;
+  label: string;
+  installed: boolean;
+  path: string | null;
+  version: string | null;
+  enabled: boolean;
+  model: string;
+  defaultModel: string | null;
+  models: string[];
+  lastTest: { at: number; ok: boolean; failed: 'auth' | 'read' | 'probe' | null } | null;
+}
+
+/** GET /api/delegate/overview */
+export interface DelegateOverview {
+  agents: DelegateAgentStatus[];
+  pending: { id: string; label: string; version: string | null }[];
+  stats: { dir: string | null; count: number; bytes: number } | null;
+  /** 后端整体关闭了委派(XUANJI_DELEGATE=off) */
+  off?: boolean;
+}
+
+export interface DelegateTestCheck {
+  ok: boolean;
+  detail: string;
+}
+export interface DelegateTestStep {
+  auth?: DelegateTestCheck;
+  read?: DelegateTestCheck | null;
+  probe?: DelegateTestCheck;
+  disabled?: boolean;
 }
 
 /** 飞书中控(账户):与后端 services/prefs.ts 的 LarkPrefs 对应。白名单不在偏好里,经绑定码写入 */

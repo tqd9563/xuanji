@@ -26,6 +26,9 @@ import type {
   NotifyBot,
   NotifyBotsList,
   NotifyVerifyResult,
+  DelegationView,
+  DelegateOverview,
+  DelegateTestStep,
 } from './types';
 import type { SlashCmdInfo } from '@/lib/slash';
 import type { ModelOption } from '@/lib/models';
@@ -59,6 +62,14 @@ export const api = {
     mutate<{ prefs: AccountPrefs }>('/api/prefs', 'PUT', patch),
   /* 飞书中控(设置 › 飞书) */
   larkStatus: () => get<LarkStatus>('/api/lark/status'),
+  /** 某个 Claude 会话的全部委派(历史回看;实时更新走派发通道的 delegate 事件) */
+  delegations: (sessionId: string) =>
+    get<{ delegations: DelegationView[] }>(`/api/delegations?sessionId=${encodeURIComponent(sessionId)}`),
+  delegationDraft: (id: string) => get<{ path: string; content: string }>(`/api/delegations/${encodeURIComponent(id)}/draft`),
+  delegateOverview: () => get<DelegateOverview>('/api/delegate/overview'),
+  /** 连通与只读测试的一步;要真的起一次外部 agent,单步十几秒 */
+  delegateTest: (id: string, step: 'access' | 'probe') =>
+    mutate<DelegateTestStep>(`/api/delegate/agents/${encodeURIComponent(id)}/test`, 'POST', { step }),
   larkReconnect: () => mutate<LarkStatus>('/api/lark/reconnect', 'POST', {}),
   larkBindCode: () => mutate<{ code: string; expiresAt: number }>('/api/lark/bind-code', 'POST', {}),
   larkUnbind: () => mutate<{ ok: boolean }>('/api/lark/owner', 'DELETE', {}),

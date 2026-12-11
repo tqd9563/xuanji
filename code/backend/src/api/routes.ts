@@ -8,9 +8,11 @@ import { cliVersion, listAgents, readCrontab, summarizeForHandoff } from '../ada
 import { moveSkill, readHistory, scanInstalledPlugins, scanProjectDirs } from '../adapters/claude-dir.js';
 import { setPluginEnabled } from '../adapters/plugins-cli.js';
 import { dashboard } from '../services/dashboard.js';
-import { canResume, endDispatchBySessionId, findDispatchBySessionId, sweepIdleDispatches } from '../services/dispatch.js';
+import { canResume, endDispatchBySessionId, findDispatchBySessionId, sweepIdleDispatches, delegationDeps } from '../services/dispatch.js';
 import { resolveWorkdir } from '../services/paths.js';
 import { readPrefs, writePrefs } from '../services/prefs.js';
+import { listViews } from '../services/delegate/delegate.js';
+import { delegateOverview, readDraft, runSelfTest } from '../services/delegate/admin.js';
 import { appendJank, readJank, sanitizeJank } from '../services/client-jank.js';
 import { listProjects } from '../services/projects.js';
 import { closedSessions, sessionsBoard, sessionReplay, usageNameResolver } from '../services/sessions.js';
@@ -155,6 +157,34 @@ export function createApi(
     // 飞书中控启停即时生效:连 / 断长连接
     if (patch && typeof patch === 'object' && 'lark' in patch) lark?.applyPrefs();
     return c.json({ prefs });
+  });
+
+  /* ---------- 委派外部 agent(对话里的委派卡、草稿抽屉、设置 › 委派) ---------- */
+  /** 某个 Claude 会话的全部委派(历史回看与接回会话时用;实时更新走派发通道的 delegate 事件) */
+  api.get('/delegations', (c) => {
+    const deps = delegationDeps();
+    const sessionId = c.req.query('sessionId')?.trim();
+    if (!deps || !sessionId) return c.json({ delegations: [] });
+    return c.json({ delegations: listViews(deps, sessionId) });
+  });
+  api.get('/delegations/:id/draft', (c) => {
+    const deps = delegationDeps();
+    const draft = deps ? readDraft(deps, c.req.param('id')) : null;
+    return draft ? c.json(draft) : c.json({ error: '没有这份草稿' }, 404);
+  });
+  api.get('/delegate/overview', async (c) => {
+    const deps = delegationDeps();
+    if (!deps) return c.json({ agents: [], pending: [], stats: null, off: true });
+    return c.json(await delegateOverview(deps));
+  });
+  /** 连通与只读测试的一步(access / probe)。要真的起一次外部 agent,单步十几秒 */
+  api.post('/delegate/agents/:id/test', async (c) => {
+    const deps = delegationDeps();
+    if (!deps) return c.json({ error: '委派功能未开启' }, 503);
+    const body = (await c.req.json().catch(() => ({}))) as { step?: string };
+    if (body.step !== 'access' && body.step !== 'probe') return c.json({ error: 'step 只能是 access 或 probe' }, 400);
+    const r = await runSelfTest(deps, c.req.param('id'), body.step);
+    return r ? c.json(r) : c.json({ error: '没有这个 agent' }, 404);
   });
 
   /* ---------- 飞书中控(设置 › 飞书) ---------- */

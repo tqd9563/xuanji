@@ -9,7 +9,8 @@ import type { DispatchOpts } from '../dispatch.js';
 import type { ReminderLevel } from './cards.js';
 import type { NotifyBotService } from './notify-bots.js';
 
-export const NOTIFY_SERVER = 'xuanji';
+/** 不能叫 xuanji:那是委派工具的服务名,同名会互相覆盖 */
+export const NOTIFY_SERVER = 'xuanji-notify';
 export const NOTIFY_TOOL = 'notify_user';
 /** SDK 给 MCP 工具起的全名:mcp__<server>__<tool> */
 export const NOTIFY_TOOL_FQN = `mcp__${NOTIFY_SERVER}__${NOTIFY_TOOL}`;

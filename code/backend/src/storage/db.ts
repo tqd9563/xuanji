@@ -48,6 +48,45 @@ export const sideQuestionsTable = sqliteTable('side_questions', {
   createdAt: integer('created_at').notNull(),
 });
 
+/**
+ * 委派记录(自有数据):Claude 把一件事交给外部 agent(Gemini 等)的每一次调用一行。
+ * 同一条续接链(同一个外部会话的多轮)共用 threadId,产物都落在 `<delegationsDir>/<threadId>/` 下。
+ * 按 sessionId 归属到 Claude 会话:分叉出的新会话不继承,普通续接照常能查到。
+ */
+export const delegationsTable = sqliteTable('delegations', {
+  id: text('id').primaryKey(),
+  threadId: text('thread_id').notNull(),
+  round: integer('round').notNull(),
+  sessionId: text('session_id'),
+  agent: text('agent').notNull(),
+  scene: text('scene').notNull(),
+  cwd: text('cwd').notNull(),
+  /** 用户点名的那条消息原文(逐字附给外部 agent 的那一份) */
+  userText: text('user_text').notNull(),
+  /** 主助手写的简报 */
+  brief: text('brief').notNull(),
+  /** 外部 agent 自己的会话 id,续接用 */
+  agentSessionId: text('agent_session_id'),
+  /** Claude 那次工具调用的 id:回放时把转录里的工具调用对回这条记录 */
+  toolUseId: text('tool_use_id'),
+  /** running | ok | failed | aborted | refused(没点名等原因被拒,没有真正发出) */
+  status: text('status').notNull(),
+  /** 失败分类:auth | timeout | api | empty */
+  failure: text('failure'),
+  message: text('message'),
+  /** 外部 agent 答复原文的落盘路径(失败时是已产出的部分) */
+  answerPath: text('answer_path'),
+  /** 「写文档」场景切出的成稿路径 */
+  draftPath: text('draft_path'),
+  model: text('model'),
+  toolCalls: integer('tool_calls'),
+  durationMs: integer('duration_ms'),
+  createdAt: integer('created_at').notNull(),
+  finishedAt: integer('finished_at'),
+});
+
+export type Delegation = typeof delegationsTable.$inferSelect;
+
 /** web 会话重命名的 display-name 覆盖(仅璇玑界面生效,不写 ~/.claude 元数据) */
 export const sessionNamesTable = sqliteTable('session_names', {
   sessionId: text('session_id').primaryKey(),
@@ -314,6 +353,15 @@ export class Storage {
         memory_file TEXT, created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS side_questions_session ON side_questions(session_id, created_at);
+      CREATE TABLE IF NOT EXISTS delegations (
+        id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, round INTEGER NOT NULL, session_id TEXT,
+        agent TEXT NOT NULL, scene TEXT NOT NULL, cwd TEXT NOT NULL, user_text TEXT NOT NULL, brief TEXT NOT NULL,
+        agent_session_id TEXT, tool_use_id TEXT, status TEXT NOT NULL, failure TEXT, message TEXT,
+        answer_path TEXT, draft_path TEXT, model TEXT, tool_calls INTEGER, duration_ms INTEGER,
+        created_at INTEGER NOT NULL, finished_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS delegations_session ON delegations(session_id, created_at);
+      CREATE INDEX IF NOT EXISTS delegations_thread ON delegations(thread_id, round);
       CREATE TABLE IF NOT EXISTS dispatch_prompts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         session_id TEXT, cwd TEXT NOT NULL, display TEXT NOT NULL, at INTEGER NOT NULL
@@ -389,6 +437,7 @@ export class Storage {
       'ALTER TABLE dispatches ADD COLUMN activity TEXT',
       // 飞书通知机器人(2026-12):存量任务一律 'none',不改变既有行为
       "ALTER TABLE scheduled_jobs ADD COLUMN notify_bot TEXT NOT NULL DEFAULT 'none'",
+      'ALTER TABLE delegations ADD COLUMN tool_use_id TEXT',
     ]) {
       try {
         this.sqlite.exec(ddl);
@@ -396,6 +445,75 @@ export class Storage {
         /* 列已存在 */
       }
     }
+  }
+
+  // ---------- 委派记录 ----------
+
+  createDelegation(
+    row: Omit<Delegation, 'status' | 'failure' | 'message' | 'answerPath' | 'draftPath' | 'model' | 'toolCalls' | 'durationMs' | 'finishedAt' | 'agentSessionId' | 'toolUseId'> & {
+      toolUseId?: string | null;
+      status?: string;
+      message?: string | null;
+    },
+  ): Delegation {
+    const full: Delegation = {
+      ...row,
+      agentSessionId: null,
+      toolUseId: row.toolUseId ?? null,
+      status: row.status ?? 'running',
+      failure: null,
+      message: row.message ?? null,
+      answerPath: null,
+      draftPath: null,
+      model: null,
+      toolCalls: null,
+      durationMs: null,
+      finishedAt: row.status && row.status !== 'running' ? row.createdAt : null,
+    };
+    this.orm.insert(delegationsTable).values(full).run();
+    return full;
+  }
+
+  updateDelegation(id: string, patch: Partial<Omit<Delegation, 'id' | 'threadId' | 'round' | 'createdAt'>>) {
+    this.orm.update(delegationsTable).set(patch).where(eq(delegationsTable.id, id)).run();
+  }
+
+  getDelegation(id: string): Delegation | null {
+    return this.orm.select().from(delegationsTable).where(eq(delegationsTable.id, id)).get() ?? null;
+  }
+
+  /** 某个 Claude 会话的全部委派,按时间正序 */
+  listDelegations(sessionId: string): Delegation[] {
+    return this.orm
+      .select()
+      .from(delegationsTable)
+      .where(eq(delegationsTable.sessionId, sessionId))
+      .orderBy(delegationsTable.createdAt)
+      .all();
+  }
+
+  /** 一条续接链上已有的最大轮次(没有记录时为 0) */
+  countDelegations(): number {
+    const r = this.sqlite.prepare("SELECT COUNT(*) AS n FROM delegations WHERE status != 'refused'").get() as { n: number };
+    return r.n;
+  }
+
+  delegationRounds(threadId: string): number {
+    const rows = this.orm.select().from(delegationsTable).where(eq(delegationsTable.threadId, threadId)).all();
+    return rows.reduce((m, r) => Math.max(m, r.round), 0);
+  }
+
+  /**
+   * 后端启动时调用:上一个进程里还标着 running 的委派已经不可能再有结果
+   * (等它的那次工具调用随旧进程一起没了),改记为中断,免得界面上永远转圈。
+   */
+  sweepStaleDelegations(): number {
+    const r = this.orm
+      .update(delegationsTable)
+      .set({ status: 'aborted', message: '后端重启,委派中断', finishedAt: Date.now() })
+      .where(eq(delegationsTable.status, 'running'))
+      .run();
+    return r.changes;
   }
 
   // ---------- 旁路提问 ----------

@@ -12,7 +12,9 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { api } from '@/api/client';
-import type { AgentSession, Replay, SessionState } from '@/api/types';
+import type { AgentSession, DelegationView, Replay, SessionState } from '@/api/types';
+import { DelegateCard } from '@/components/DelegateCard';
+import { DELEGATE_TOOL, matchDelegations } from '@/lib/delegate';
 import { usePoll, isTypingTarget, useIsMobile, useSeenVersion } from '@/lib/hooks';
 import { setDispatchIntent } from '@/lib/dispatch';
 import { matchKey } from '@/lib/keymap';
@@ -457,6 +459,8 @@ export function Sessions({
   const prefs = useLocalPrefs();
   const [replay, setReplay] = useState<Replay | null>(null);
   const [replayFor, setReplayFor] = useState<AgentSession | null>(null);
+  /** 回放会话的委派记录(自带 sessionId 归属:换一个会话回放时不会错用上一个的) */
+  const [replayDg, setReplayDg] = useState<{ sessionId: string; views: DelegationView[] }>({ sessionId: '', views: [] });
   const [drawerOpen, setDrawerOpen] = useState(false);
   // 会话内查找(⌘F):作用域是回放抽屉的滚动体,只在抽屉打开时接管快捷键
   const drawerBodyRef = useRef<HTMLDivElement>(null);
@@ -493,9 +497,26 @@ export function Sessions({
     if (find.open) mountAll();
   }, [find.open, mountAll]);
 
+  /** 回放里第 i 条事件若是委派工具调用,这里给出对应的委派视图 */
+  const replayDelegateAt = useMemo(() => {
+    const evs = replay?.events ?? [];
+    const idx: number[] = [];
+    evs.forEach((ev, i) => {
+      if (ev.kind === 'tool' && ev.name === DELEGATE_TOOL) idx.push(i);
+    });
+    const out = new Map<number, DelegationView>();
+    if (idx.length === 0) return out;
+    matchDelegations(
+      idx.map((i) => (evs[i] as { id?: string }).id),
+      replayDg.views,
+    ).forEach((v, k) => out.set(idx[k]!, v));
+    return out;
+  }, [replay, replayDg]);
+
   const replayRows = useMemo(
     () =>
       (replay?.events ?? []).slice(0, mountCount).map((ev, i) => {
+          if (ev.kind === 'tool' && replayDelegateAt.has(i)) return <DelegateCard key={i} view={replayDelegateAt.get(i)!} />;
           if (ev.kind === 'tool') return <ToolCard key={i} {...ev} />;
           if (ev.kind === 'compact') return <CompactionCard key={i} {...ev} />;
           if (ev.kind === 'pr') return <PrLinkCard key={i} {...ev} />;
@@ -525,7 +546,7 @@ export function Sessions({
             </Fragment>
           );
         }),
-    [replay, mountCount, replayDaySeps],
+    [replay, mountCount, replayDaySeps, replayDelegateAt],
   );
 
   const [kbPos, setKbPos] = useState<{ c: number; r: number } | null>(null);
@@ -794,6 +815,12 @@ export function Sessions({
       setDrawerOpen(true);
       setReplayFor(session ?? null);
       setReplay(null);
+      setReplayDg({ sessionId, views: [] });
+      // 委派记录与回放并行拉;拉不到就退回通用工具卡,不挡回放
+      void api
+        .delegations(sessionId)
+        .then((r) => setReplayDg((cur) => (cur.sessionId === sessionId ? { sessionId, views: r.delegations } : cur)))
+        .catch(() => {});
       try {
         setReplay(await api.replay(sessionId));
         noteContentShown('drawer');

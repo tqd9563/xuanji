@@ -291,18 +291,18 @@ describe('notify_user 工具', () => {
     expect(o.appendSystemPrompt).toContain('未配置飞书通知');
   });
 
-  it('选了机器人:注入 xuanji MCP 服务、免审批、提示里写明机器人名;每次取到新的服务实例', () => {
+  it('选了机器人:注入 xuanji-notify MCP 服务、免审批、提示里写明机器人名;每次取到新的服务实例', () => {
     const { svc } = setup();
     const o = notifyDispatchOpts(svc, { name: '晨报', notifyBot: 'xuanji' });
     expect(o.allowedTools).toEqual([NOTIFY_TOOL_FQN]);
-    expect(NOTIFY_TOOL_FQN).toBe('mcp__xuanji__notify_user');
+    expect(NOTIFY_TOOL_FQN).toBe('mcp__xuanji-notify__notify_user');
     expect(o.appendSystemPrompt).toContain('notify_user');
     expect(o.appendSystemPrompt).toContain('「璇玑」');
     const a = o.mcpServers!();
     const b = o.mcpServers!();
-    expect(Object.keys(a)).toEqual(['xuanji']);
-    expect(a.xuanji).toMatchObject({ type: 'sdk', name: 'xuanji' });
-    expect((a.xuanji as { instance: unknown }).instance).not.toBe((b.xuanji as { instance: unknown }).instance);
+    expect(Object.keys(a)).toEqual(['xuanji-notify']);
+    expect(a['xuanji-notify']).toMatchObject({ type: 'sdk', name: 'xuanji-notify' });
+    expect((a['xuanji-notify'] as { instance: unknown }).instance).not.toBe((b['xuanji-notify'] as { instance: unknown }).instance);
   });
 });
 
@@ -348,9 +348,9 @@ describe('定时任务的 notify_bot', () => {
     for (const j of [a, b, c]) sched.runNow(j.id);
     await new Promise((r) => setTimeout(r, 0));
     const by = (n: string) => created.find((o) => o.name === n)!;
-    expect(by('A').allowedTools).toEqual(['mcp__xuanji__notify_user']);
+    expect(by('A').allowedTools).toEqual(['mcp__xuanji-notify__notify_user']);
     expect(typeof by('A').mcpServers).toBe('function');
-    expect(by('B').allowedTools).toEqual(['mcp__xuanji__notify_user']);
+    expect(by('B').allowedTools).toEqual(['mcp__xuanji-notify__notify_user']);
     expect(String(by('B').appendSystemPrompt)).toContain('「璇玑」');
     expect(by('C').mcpServers).toBeUndefined();
     expect(String(by('C').appendSystemPrompt)).toContain('未配置飞书通知');

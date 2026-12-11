@@ -2,9 +2,13 @@ import { reportDispatchCwd } from '@/lib/terminal';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api } from '@/api/client';
 import { getAccount, useAccountPrefs, useLocalPrefs, type SendKey } from '@/lib/prefs';
+import { DelegateCard, DraftDrawer } from '@/components/DelegateCard';
+import { DELEGATE_TOOL, atQuery, baseName, findMentions, matchDelegations } from '@/lib/delegate';
+import { mentionableIds, useDelegateOverview } from '@/lib/delegate-agents';
+import type { DelegationView } from '@/api/types';
 import { matchKey } from '@/lib/keymap';
 import { usePoll, refreshPoll, isTypingTarget, useIsMobile } from '@/lib/hooks';
-import { takeDispatchIntent, useDispatch, type ChatItem, type QuestionSpec, chatKey } from '@/lib/dispatch';
+import { takeDispatchIntent, useDispatch, type ChatItem, type QuestionSpec, chatKey, toggleOption, composeAnswer } from '@/lib/dispatch';
 import { resolveCwd } from '@/lib/quick-ask';
 import { DEFAULT_MODEL, defaultEffortOf, findModel, modelDetail, modelLabel, normalizeModelValue, olderModels, primaryModels, toSdkModel, useModelCatalog } from '@/lib/models';
 import { canWrapup, cn, daySeparator, fmtTurnDur, idleStatusText, LONG_TURN_MS, markSeen, projHue } from '@/lib/utils';
@@ -272,7 +276,7 @@ function replayToChat(events: ReplayEvent[]): ChatItem[] {
     if (ev.kind === 'user') return { t: 'user', text: ev.text, ts: parseTs(ev.ts) };
     if (ev.kind === 'assistant') return { t: 'assistant', text: ev.text, streaming: false, ts: parseTs(ev.ts) };
     if (ev.kind === 'tool')
-      return { t: 'tool', id: `hist-${i}`, name: ev.name, input: ev.input, output: ev.output, isError: ev.isError };
+      return { t: 'tool', id: ev.id ?? `hist-${i}`, name: ev.name, input: ev.input, output: ev.output, isError: ev.isError };
     if (ev.kind === 'compact')
       return { t: 'compact', trigger: ev.trigger, preTokens: ev.preTokens, durationMs: ev.durationMs, summary: ev.summary };
     if (ev.kind === 'pr')
@@ -326,7 +330,7 @@ interface SessCtx {
   cwd: string;
 }
 
-export function Dispatch({ active }: { active: boolean }) {
+export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSettings?: (sec: 'delegate') => void }) {
   const d = useDispatch();
   const isMobile = useIsMobile();
   const { data: projectsData } = usePoll(api.projects, 60_000);
@@ -462,6 +466,48 @@ export function Dispatch({ active }: { active: boolean }) {
   const slashOpen = (slashQ !== null || promptQ !== null) && slashItems.length > 0;
   const slashOpenRef = useRef(false);
   slashOpenRef.current = slashOpen;
+
+  /* ---------- 委派外部 agent:@ 联想、卡片对位、草稿抽屉 ---------- */
+  const dg = useDelegateOverview();
+  const dgIds = useMemo(() => mentionableIds(dg), [dg]);
+  const dgRef = useRef({ dg, ids: dgIds });
+  dgRef.current = { dg, ids: dgIds };
+  /** 光标前正在打的 `@xxx`(null = 不在打);面板行见 atRows */
+  const [atQ, setAtQ] = useState<string | null>(null);
+  const [atSel, setAtSel] = useState(0);
+  const atDismissedRef = useRef<string | null>(null);
+  const atRows = useMemo<{ kind: 'agent' | 'manage' | 'enable'; id: string; label: string; model: string }[]>(() => {
+    if (atQ === null || dg.agents.length === 0) return [];
+    const hits = dg.agents.filter((a) => a.installed && a.enabled && a.id.startsWith(atQ));
+    if (hits.length > 0) {
+      return [
+        ...hits.map((a) => ({ kind: 'agent' as const, id: a.id, label: a.label, model: a.model || a.defaultModel || '' })),
+        { kind: 'manage' as const, id: '', label: '', model: '' },
+      ];
+    }
+    // 装了但没启用:只在名字对得上时提示去启用,别在用户打无关的 @xxx 时冒出来
+    const off = dg.agents.some((a) => a.installed && !a.enabled && a.id.startsWith(atQ));
+    return dgIds.length === 0 && off ? [{ kind: 'enable' as const, id: '', label: '', model: '' }] : [];
+  }, [atQ, dg, dgIds]);
+  const atOpen = !slashOpen && atRows.length > 0;
+  const atStateRef = useRef({ open: false, rows: atRows, sel: 0 });
+  atStateRef.current = { open: atOpen, rows: atRows, sel: Math.min(atSel, Math.max(0, atRows.length - 1)) };
+  const [draftTarget, setDraftTarget] = useState<DelegationView | null>(null);
+  /** 对话流里第 i 条若是委派工具调用,这里给出对应的委派视图 */
+  const delegateAt = useMemo(() => {
+    const idx: number[] = [];
+    d.items.forEach((it, i) => {
+      if (it.t === 'tool' && it.name === DELEGATE_TOOL) idx.push(i);
+    });
+    const out = new Map<number, DelegationView>();
+    if (idx.length === 0) return out;
+    matchDelegations(
+      idx.map((i) => (d.items[i] as { id: string }).id),
+      d.delegations,
+    ).forEach((v, k) => out.set(idx[k]!, v));
+    return out;
+  }, [d.items, d.delegations]);
+  const runningDelegation = d.delegations.find((v) => v.state === 'running');
   /** 命令名集合,供镜像层判断「已完整命中某个命令」 */
   const cmdNames = useMemo(() => {
     const set = new Set<string>();
@@ -515,6 +561,17 @@ export function Dispatch({ active }: { active: boolean }) {
     if (!ta || !hint) return;
     const fenced = isInFence(ta.value, ta.selectionStart);
     hint.classList.toggle('in-fence', fenced);
+    // 点名是纯文本的、输入框里又不做标记,所以由底栏在发出前给一个确认:这条消息会授权谁
+    const named = fenced ? [] : findMentions(ta.value, dgRef.current.ids);
+    hint.classList.toggle('xj-dg-hint', named.length > 0);
+    if (named.length > 0) {
+      const at = document.createElement('span');
+      at.className = 'xj-dg-at';
+      at.textContent = named.map((n) => `@${n}`).join(' ');
+      const labels = named.map((n) => dgRef.current.dg.agents.find((a) => a.id === n)?.label ?? n).join('、');
+      hint.replaceChildren(at, ` 这一轮 Claude 可以把活交给 ${labels}(只读,最多 ${getAccount().delegate.maxCalls} 次)`);
+      return;
+    }
     hint.textContent = hintText(sendKeyRef.current, fenced);
   };
   // 挂载即画一次镜像:此时输入框通常是空的,画的是占位文案(textarea 自己的 placeholder 被透明文字色吃掉)
@@ -594,6 +651,32 @@ export function Dispatch({ active }: { active: boolean }) {
       if (prev !== pq) setSlashSel(0);
       return pq;
     });
+    // @ 联想:斜杠面板优先;Esc 关掉后同样等文本再变才重新出现
+    if (atDismissedRef.current !== null && atDismissedRef.current !== ta.value) atDismissedRef.current = null;
+    const aq = atDismissedRef.current !== null || q !== null || pq !== null ? null : atQuery(ta.value, ta.selectionStart);
+    setAtQ((prev) => {
+      if (prev !== aq) setAtSel(0);
+      return aq;
+    });
+  };
+  /** 选中 @ 面板的一行:agent → 把正在打的 `@xx` 补全成 `@名字 `;其余两行通往设置 */
+  const pickAt = () => {
+    const ta = taRef.current;
+    const { rows, sel } = atStateRef.current;
+    const row = rows[sel];
+    if (!ta || !row) return;
+    if (row.kind !== 'agent') {
+      atDismissedRef.current = ta.value;
+      setAtQ(null);
+      onOpenSettings?.('delegate');
+      return;
+    }
+    const pos = ta.selectionStart;
+    const upto = ta.value.slice(0, pos).replace(/@([A-Za-z]*)$/, `@${row.id} `);
+    ta.value = upto + ta.value.slice(pos);
+    ta.selectionStart = ta.selectionEnd = upto.length;
+    growTa();
+    ta.focus();
   };
   /**
    * 选中候选 → 写进输入框。短名唯一就补短名(`/watch` 而非 `/watch:watch`,与终端手感一致,
@@ -1075,7 +1158,9 @@ export function Dispatch({ active }: { active: boolean }) {
         e.preventDefault();
         location.hash = 'sessions';
       } else if (e.key === 'Escape') {
-        if (document.querySelector('.dd.open') || isTypingTarget(e.target)) return;
+        // 草稿抽屉开着时,这一下 Esc 只归抽屉(它自己监听并关闭),不能连带退回看板。
+        // 两个监听都挂在 document 上,此刻 React 还没提交抽屉的关闭,DOM 上仍是 .show
+        if (document.querySelector('.dd.open, .drawer.show') || isTypingTarget(e.target)) return;
         location.hash = 'sessions';
       }
     };
@@ -1467,7 +1552,12 @@ export function Dispatch({ active }: { active: boolean }) {
       case 'none':
         return { text: '空闲 · 新会话待派发', cls: '' };
       case 'working': {
-        const base = d.items.some((i) => i.t === 'assistant' && i.streaming) ? '回复生成中…' : '思考中…';
+        const cur = runningDelegation?.log[runningDelegation.log.length - 1];
+        const base = runningDelegation
+          ? `${runningDelegation.agentLabel} · ${runningDelegation.scene}${cur ? `:${cur.name} ${baseName(cur.detail)}` : ''}`
+          : d.items.some((i) => i.t === 'assistant' && i.streaming)
+            ? '回复生成中…'
+            : '思考中…';
         // 已用时间只在起点已知时显示(接回存活会话时前端没有起点,宁可不显示也不给一个错数字)
         return { text: elapsedMs == null ? base : `${base} · 已用 ${fmtTurnDur(elapsedMs)}`, cls: 'think' };
       }
@@ -1517,7 +1607,7 @@ export function Dispatch({ active }: { active: boolean }) {
           />
           {/* 移动端:会话标识挪进消息区顶部随内容滚动,让出状态条的横向空间给用量条(见下方 .chat-status)——
               桌面维持原样(标识常驻状态条最左端),两端各显示一份,靠 CSS 二选一(2026-07-16 真机反馈修复:
-              状态条三段挤在一行导致 Context/Usage/Weekly 用量条被推出可视区、只能横滑才看得见)。 */}
+              状态条三段挤在一行导致用量条被推出可视区、只能横滑才看得见)。 */}
           {isMobile && sessCtx && (
             <div className="chat-sessctx-mobile">
               <SessCtxBadge ctx={sessCtx} />
@@ -1574,19 +1664,25 @@ export function Dispatch({ active }: { active: boolean }) {
             i < headHidden ? null :
             <Fragment key={chatKey(i, d.seedOffset)}>
               {daySeps[i] && <div className="day-sep">{daySeps[i]}</div>}
-              <ChatRow
-                item={item}
-                turnOrd={turnOrds[i]}
-                flash={turnOrds[i] !== null && turnOrds[i] === flashOrd}
-                onDecide={d.decide}
-                onAnswer={d.answer}
-                onGrow={followScroll}
-                onZoom={setLightbox}
-              />
+              {item.t === 'tool' && item.name === DELEGATE_TOOL && delegateAt.has(i) ? (
+                <DelegateCard view={delegateAt.get(i)!} onOpenDraft={setDraftTarget} />
+              ) : item.t === 'tool' && item.name === DELEGATE_TOOL && item.output === undefined ? null : (
+                // ↑ 委派刚发出、视图还在路上的那一瞬不画东西;一直等不到视图(老会话、功能关闭)才退回通用工具卡
+                <ChatRow
+                  item={item}
+                  turnOrd={turnOrds[i]}
+                  flash={turnOrds[i] !== null && turnOrds[i] === flashOrd}
+                  onDecide={d.decide}
+                  onAnswer={d.answer}
+                  onGrow={followScroll}
+                  onZoom={setLightbox}
+                />
+              )}
             </Fragment>
           ))}
         </div>
         </ScrollRootContext.Provider>
+        <DraftDrawer target={draftTarget} views={d.delegations} onClose={() => setDraftTarget(null)} />
 
         {btwOpen && !isMobile && (
           <BtwPanel
@@ -1629,13 +1725,6 @@ export function Dispatch({ active }: { active: boolean }) {
           {!isMobile && sessCtx && <SessCtxBadge ctx={sessCtx} />}
           <span className="u-chips">
             <Chip label="Context" pct={d.chips.contextPct} now={nowTick} />
-            <Chip
-              label="Usage"
-              pct={d.chips.fiveHourPct}
-              resetsAt={d.chips.fiveHourResetsAt}
-              windowMs={FIVE_HOUR_MS}
-              now={nowTick}
-            />
             <WeeklyChip
               pct={d.chips.sevenDayPct}
               modelPct={d.chips.modelWeeklyPct}
@@ -1701,6 +1790,62 @@ export function Dispatch({ active }: { active: boolean }) {
             </div>
           )}
           {/* 斜杠命令联想:锚在输入框上方,沿用 .dd-menu 的浮层词汇(不透明 surface + 边框 + 投影) */}
+          {atOpen && (
+            <div className="xj-slash" id="xj-dg-at" role="listbox" aria-label="点名外部 agent">
+              <div className="xj-slash-list">
+                <div className="pl-grp" role="presentation">
+                  外部 agent
+                  <span className="n">{atRows.filter((r) => r.kind === 'agent').length}</span>
+                  {atRows[0]?.kind === 'agent' && (
+                    <span className="act">
+                      <kbd>⏎</kbd> 点名 · <kbd>Esc</kbd> 关闭
+                    </span>
+                  )}
+                </div>
+                {atRows.map((r, i) => {
+                  const sel = i === atStateRef.current.sel;
+                  return (
+                    <button
+                      key={r.kind + r.id}
+                      type="button"
+                      role="option"
+                      aria-selected={sel}
+                      className={`xj-slash-item${sel ? ' sel' : ''}`}
+                      onMouseDown={(ev) => {
+                        ev.preventDefault();
+                        atStateRef.current.sel = i;
+                        pickAt();
+                      }}
+                    >
+                      {r.kind === 'agent' ? (
+                        <>
+                          <span className="xj-slash-name">
+                            @{atQ ? <mark>{r.id.slice(0, atQ.length)}</mark> : null}
+                            {r.id.slice(atQ?.length ?? 0)}
+                          </span>
+                          <span className="xj-slash-desc">
+                            <span className="xj-dg-ro">只读</span>
+                            {r.label}
+                            {r.model ? ` · ${r.model}` : ''} · 审方案、出方案、写文档,结果由 Claude 核实
+                          </span>
+                        </>
+                      ) : r.kind === 'manage' ? (
+                        <>
+                          <span className="xj-slash-name xj-dg-manage">管理…</span>
+                          <span className="xj-slash-desc">启停、默认模型与连通测试在 设置 › 委派</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="xj-slash-name xj-dg-manage">去启用…</span>
+                          <span className="xj-slash-desc">外部 agent 目前是停用的;在 设置 › 委派 里打开后,这里就能点名</span>
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {slashOpen && (
             <div className="xj-slash" id="slash-listbox" role="listbox" aria-label="斜杠命令">
               <div className="xj-slash-list" ref={slashListRef}>
@@ -1828,6 +1973,26 @@ export function Dispatch({ active }: { active: boolean }) {
               const ta = e.target as HTMLTextAreaElement;
               // 联想面板开着时先吃掉导航键:↑↓ 选、Tab 补全、⏎ 补全(无参数的顺带发送)、Esc 关。
               // 必须排在既有的 ↑↓ 历史回溯与 Enter 发送之前,否则同一下按键会被两处同时处理。
+              if (atStateRef.current.open && !e.nativeEvent.isComposing) {
+                const n = atStateRef.current.rows.length;
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  const step = e.key === 'ArrowDown' ? 1 : -1;
+                  setAtSel((i) => (Math.min(i, n - 1) + step + n) % n);
+                  return;
+                }
+                if (e.key === 'Tab' || e.key === 'Enter') {
+                  e.preventDefault();
+                  pickAt();
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  atDismissedRef.current = ta.value;
+                  setAtQ(null);
+                  return;
+                }
+              }
               if (slashOpenRef.current && !e.nativeEvent.isComposing) {
                 const n = slashRowsRef.current.length;
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -2104,8 +2269,8 @@ export function Dispatch({ active }: { active: boolean }) {
   );
 }
 
-/** 两个配额窗口的时长(与 Claude 订阅口径一致):用于把 resetsAt 反推成「窗口已过去多少」 */
-const FIVE_HOUR_MS = 5 * 60 * 60 * 1000;
+/** 周配额窗口的时长(与 Claude 订阅口径一致):用于把 resetsAt 反推成「窗口已过去多少」。
+ *  5 小时会话窗口已被 Claude 取消(2026-12),状态条只剩 Context 与 Weekly。 */
 const SEVEN_DAY_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 用量三档取色:<50% 玉(健康)/ 50–75% 琥珀(注意)/ ≥75% 红(告警) */
@@ -2301,13 +2466,15 @@ function QuestionCard({
   item: Extract<ChatItem, { t: 'question' }>;
   onAnswer: (id: string, answers: Record<string, string>) => void;
 }) {
-  const [sel, setSel] = useState<Record<string, string>>({});
+  const [sel, setSel] = useState<Record<string, string[]>>({});
   const [custom, setCustom] = useState<Record<string, string>>({});
   const answered = item.answers;
   const single = item.questions.length === 1 && !item.questions[0]!.multiSelect;
 
   const submit = (answers: Record<string, string>) => onAnswer(item.requestId, answers);
-  const ready = item.questions.every((q) => (custom[q.question] ?? sel[q.question] ?? '').trim());
+  const answerOf = (q: QuestionSpec) =>
+    composeAnswer(sel[q.question] ?? [], custom[q.question] ?? '', q.multiSelect === true);
+  const ready = item.questions.every((q) => answerOf(q));
 
   return (
     <div className={cn('approval qcard', answered && 'resolved')}>
@@ -2325,17 +2492,12 @@ function QuestionCard({
                 {q.options.map((o) => (
                   <button
                     key={o.label}
-                    className={cn('q-opt', sel[q.question] === o.label && 'sel')}
+                    className={cn('q-opt', sel[q.question]?.includes(o.label) && 'sel')}
+                    aria-pressed={q.multiSelect ? (sel[q.question]?.includes(o.label) ?? false) : undefined}
                     onClick={() => {
                       if (single) return submit({ [q.question]: o.label });
-                      setSel((prev) => {
-                        if (q.multiSelect) {
-                          const cur = (prev[q.question] ?? '').split('、').filter(Boolean);
-                          const next = cur.includes(o.label) ? cur.filter((x) => x !== o.label) : [...cur, o.label];
-                          return { ...prev, [q.question]: next.join('、') };
-                        }
-                        return { ...prev, [q.question]: o.label };
-                      });
+                      const next = toggleOption(sel[q.question] ?? [], o.label, q.multiSelect === true);
+                      setSel((prev) => ({ ...prev, [q.question]: next }));
                     }}
                   >
                     <b>{o.label}</b>
@@ -2367,7 +2529,7 @@ function QuestionCard({
             onClick={() => {
               const answers: Record<string, string> = {};
               for (const q of item.questions) {
-                answers[q.question] = (custom[q.question] ?? sel[q.question] ?? '').trim();
+                answers[q.question] = answerOf(q);
               }
               submit(answers);
             }}
