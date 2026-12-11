@@ -338,6 +338,25 @@ components:
   composer-btw-mode:
     backgroundColor: "{colors.violet}"
     textColor: "{colors.on-jade}"
+  delegate-card:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.sm}"
+    padding: "8px 12px"
+  delegate-agent:
+    textColor: "{colors.violet}"
+  delegate-mention:
+    backgroundColor: "color-mix(in oklab, {colors.violet} 14%, transparent)"
+    textColor: "{colors.violet}"
+    rounded: "{rounded.chip}"
+    padding: "0 5px"
+  delegate-quote:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.sm}"
+    padding: "8px 10px"
+  delegate-draft-change:
+    backgroundColor: "color-mix(in oklab, {colors.amber} 11%, transparent)"
+    rounded: "{rounded.chip}"
   sysmon-indicator:
     backgroundColor: "transparent"
     textColor: "{colors.muted}"
@@ -438,7 +457,7 @@ components:
 - **tool-exec** (oklch(0.78 0.13 180)):Bash / BashOutput / KillShell。刻意推至 H=180,与 --blue(245)相距 65°,0.75rem 等宽小字下仍可分——早期取 H=195 与蓝混淆不清,已废弃。
 - **读取/检索**:Read / Grep / Glob / LSP / WebFetch / WebSearch 复用 **--blue**,不新增 token(WebFetch/WebSearch 若单列会与蓝在小字下不可分,并入读取类)。
 - **tool-write** (oklch(0.78 0.12 55)):Edit / Write / NotebookEdit。
-- **编排/规划**:Task / TodoWrite / EnterPlanMode / ExitPlanMode 复用 **--violet**(与模型标识同族,见上文 Named Rules 更新)。
+- **编排/规划**:Task / TodoWrite / EnterPlanMode / ExitPlanMode 复用 **--violet**(与模型标识同族,见上文 Named Rules 更新)。璇玑自己注入的委派工具 `mcp__xuanji__delegate` 也归此类(把活交给外部 agent 与 Task 派子代理是同一种行为);它在对话流里由委派卡取代,只有回放拿不到委派记录时才退回成这张工具卡。
 - **其余(含 `mcp__*` 长尾与未知工具)**:muted 中性,不参与争色。
 - `isError` 时一律红色内联覆盖,优先级高于类别色,与状态色语义一致。
 
@@ -763,6 +782,27 @@ Claude 回答(`.md`)默认给结构与强调上色,解决长回答「全是一�
 - **回收站:** 有删除记录后 `view-head` 右端出现 quiet 按钮「回收站 N」;进入后筛选条换成一条 `.notice`(说明文件位置、不会被会话加载、不自动清理),列表是已删除的经验,正文栏动作只有「恢复」;清空后自动回到经验列表。
 - **键盘:** 页内查找键聚焦搜索框;↑↓ 选条(搜索框里也生效);`E` 编辑(搜索框里不触发,那是在打字);⌘Enter 保存;Esc 依次收下拉 / 清搜索 / 失焦,编辑中是取消。删除没有快捷键。
 - **窄屏(≤900px):** 放不下双栏——列表独占一栏并回到整页滚动、组头不吸顶,点一条在右侧抽屉里看正文,编辑与动作按钮也在抽屉里(动作放 `drawer-foot`)。
+
+### 委派(Signature Component · `.xj-dg` 委派卡 + 草稿抽屉 + `@` 联想 + 设置 › 委派)
+以 Claude 为主力,用户在消息里点名(`@gemini`)时,Claude 把只读的活交给外部 agent,拿回结果自己核实。界面要回答三个问题:**交给了谁做什么、现在到哪了、交回了什么**。规则见 `.planning/xuanji/product-plan.md` §4.7,获批原型:`wiki/design/prototype-delegate.html`。新增类名一律 `xj-dg-` 前缀。
+
+**紫 = 外部 agent**。`--violet` 在本产品表「模型身份 / 编排」,委派是它最直接的延伸:卡片上的对象名(`Gemini`)、气泡里的点名(`.xj-dg-at`,14% 紫 tint 底 + 紫字,mono)、`@` 面板的「只读」小标、输入框底栏的授权提示,都用同一色。不新增 token。
+
+**委派卡(`.xj-dg`)**。与工具卡同宽(68ch)同圆角同底色——它是对话流里的一次调用,不是另一个对话。区别在头部是**两行**:
+- 第一行:对象名(mono 紫)+ 场景标签(`.tag`,英文小写 `review` / `plan` / `doc` / `ask`)+ 状态胶囊(`.pill`,英文小写)+ 用时(mono faint,靠右)+ `▾`。
+- 第二行(mono 0.71875rem,单行省略):进行中显示「它此刻在读什么 · 第 N 次工具调用」,完成显示「交回了多大 / 成稿叫什么 · 多少次工具调用」,失败显示原因并整行转红。
+- 状态:`running`(pill-run,圆点脉冲)/ `done`(pill-done)/ `failed`(pill-err)/ `aborted`、`refused`(pill-idle)。状态来自后端的委派记录,不经 Claude 转述。`refused`(没点名被拒)没有可展开的内容,对象名退为 muted。
+- 展开后是**三页而不是上下堆叠**(`.filter-tabs` 切换):「简报」= 你的原话(`.xj-dg-quote`,surface-2 底,逐字)+ Claude 写的简报(mono pre-wrap);「过程」= 时间 / 工具 / 参数三列的等宽列表,被忽略规则挡住的行参数转琥珀并注明原因,进行中最后一行带玉色省略号;「答复」限高 300px + 56px 渐隐 +「展开全文」,与思考卡同一套。默认停在最相关的一页:进行中与中断停「过程」,完成停「答复」,失败停「失败原因」。
+- 底栏:写文档场景给主按钮「看草稿」;其余给「复制答复」;右侧是产物路径(mono,省略)与委派编号,续接时注明「续接 d-xxxx 第 N 轮」。
+- 卡片内**不嵌卡片**:各页是平铺的段落与列表,只有「你的原话」用一块 tint 底区分来源。
+
+**草稿抽屉**。复用 `.drawer`。顶部一行:稿次切换(`.filter-tabs`:第一稿 / 第二稿 · 返工)+「与第一稿相比改了 N 行」(mono 琥珀)+「标出改动」开关(只在返工稿显示)。正文按 `.md` 渲染,被改动的块用 `.xj-dg-chg`(11% 琥珀 tint,非边线)标出。底栏是路径 + 复制路径 / 复制全文。抽屉里**没有「放进项目」按钮**——转正要经 Claude(它用复制命令,不重写内容),正文下方一行说明怎么说。
+
+**`@` 联想**。输入 `@` 弹出的面板复用 `.xj-slash`(组标题 `.pl-grp`、行 `.xj-slash-item`),只列已启用的 agent,行内「只读」小标(`.xj-dg-ro`)与提示词行的「插入」小标同形;末行通往设置。没有启用任何 agent 时面板只剩一行「去启用…」。输入框本身不做结构化标记(叠层方案在输入法预编辑期出过问题),改由底栏提示承担「发出前的确认」:消息里有有效点名时,`.c-bar .hint` 换成「`@gemini` 这一轮 Claude 可以把活交给 Gemini(只读,最多 N 次)」。发出后气泡里的点名才高亮。
+
+**设置 › 委派**。沿用 `.stg-*` 行式骨架,三组:「已接入」(CLI 状态指示 `.xj-dg-conn`、允许点名开关、默认模型下拉、连通与只读测试)、「通用」(每轮最多委派 1/2/3/5、单次超时 5/15/30 分钟、产物目录)、「尚未接入」。测试是三步清单(`.xj-dg-test`:认证 / 读取 / 越权探针),逐步点亮:等待 `·` faint、进行 `●` 玉色闪烁、通过 `✓` 绿、失败 `✕` 红并整行转红。越权探针没拦住时自动停用该 agent,状态指示转红「只读失效 · 已停用」;**测试按钮在停用状态下仍可点**,否则修好后没有入口重新验证。停用时只有「默认模型」行降到 45% 透明度。
+
+**不做的事**:不显示金额(对方 CLI 不报用量,只显示用时与工具调用次数);不给委派单开会话卡(它只读、一次性,撑不起看板上的一张卡);卡片上的场景与状态不用中文(与工具卡的函数名同属「机器词汇」,英文小写在等宽小字下更紧凑,2026-12-11 原型评审定)。
 
 ## 6. Do's and Don'ts
 
