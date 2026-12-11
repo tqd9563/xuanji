@@ -76,10 +76,8 @@ export interface AgentStatus {
 
 export interface UsageChips {
   contextPct: number | null;
-  fiveHourPct: number | null;
   sevenDayPct: number | null;
   /** 限额窗口重置时间(ms epoch),悬停显示「还有多久重置」 */
-  fiveHourResetsAt: number | null;
   sevenDayResetsAt: number | null;
   /** 模型级周窗口(如 Fable 单独配额):与 seven_day 同一重置时刻,利用率独立;服务端未下发时保持 null */
   modelWeeklyPct: number | null;
@@ -149,7 +147,7 @@ function sealThinking(prev: ChatItem[]): ChatItem[] {
 export function useDispatch() {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [status, setStatus] = useState<AgentStatus>({ state: 'none' });
-  const [chips, setChips] = useState<UsageChips>({ contextPct: null, fiveHourPct: null, sevenDayPct: null, fiveHourResetsAt: null, sevenDayResetsAt: null, modelWeeklyPct: null, modelWeeklyName: null });
+  const [chips, setChips] = useState<UsageChips>({ contextPct: null, sevenDayPct: null, sevenDayResetsAt: null, modelWeeklyPct: null, modelWeeklyName: null });
   const [sessionId, setSessionId] = useState<string | null>(null);
   /**
    * 「已知会话 id」:续接/接回时前端其实早就知道要进哪个会话,但 sessionId 要等 SDK 的 init 事件
@@ -405,7 +403,7 @@ export function useDispatch() {
       case 'rate-limit': {
         const pct = Math.round(Number(e.utilization ?? 0)); // 后端统一 0-100
         const resetsAt = typeof e.resetsAt === 'number' ? e.resetsAt : null;
-        if (e.kind === 'five_hour') setChips((c) => ({ ...c, fiveHourPct: pct, fiveHourResetsAt: resetsAt }));
+        // five_hour(5 小时会话窗口)已被 Claude 取消,即便被动事件里还带着也不再消费
         // model_weekly 先于 seven_day 前缀判断:模型级窗口不并入 all-models 条
         if (e.kind === 'model_weekly') {
           setChips((c) => ({ ...c, modelWeeklyPct: pct, modelWeeklyName: typeof e.model === 'string' ? e.model : null }));
@@ -569,7 +567,7 @@ export function useDispatch() {
       setTurn({ startedAt: null, lastMs: null });
     turnStartRef.current = null;
       turnStartRef.current = null;
-      setChips({ contextPct: null, fiveHourPct: null, sevenDayPct: null, fiveHourResetsAt: null, sevenDayResetsAt: null, modelWeeklyPct: null, modelWeeklyName: null });
+      setChips({ contextPct: null, sevenDayPct: null, sevenDayResetsAt: null, modelWeeklyPct: null, modelWeeklyName: null });
       const ws = await ensureWs();
       ws.send(JSON.stringify({ op: 'attach', dispatchId }));
     },
@@ -658,7 +656,7 @@ export function useDispatch() {
     setModel(null);
     setCostUsd(0);
     setTurn({ startedAt: null, lastMs: null });
-    setChips({ contextPct: null, fiveHourPct: null, sevenDayPct: null, fiveHourResetsAt: null, sevenDayResetsAt: null, modelWeeklyPct: null, modelWeeklyName: null });
+    setChips({ contextPct: null, sevenDayPct: null, sevenDayResetsAt: null, modelWeeklyPct: null, modelWeeklyName: null });
     setAttachedHistory(null);
     // commands 有意不清:命令目录跨会话基本不变,留着新会话就不必空一轮等 init,
     // 真列表一到自会整份替换(REPLACE 语义)
