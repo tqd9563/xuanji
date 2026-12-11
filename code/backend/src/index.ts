@@ -15,11 +15,32 @@ import { refreshSkillUsage } from './services/skill-usage.js';
 import { live2dContentType, resolveLive2dFile } from './services/live2d.js';
 import { warmModelCatalog } from './services/models.js';
 import { SysmonSampler } from './services/sysmon/sampler.js';
-import { sweepIdleDispatches } from './services/dispatch.js';
+import { abortAllDelegations, configureDelegation, sweepIdleDispatches } from './services/dispatch.js';
+import { GeminiCliAdapter } from './adapters/gemini-cli.js';
 import { TerminalManager } from './services/terminal.js';
 import { LarkBridge } from './services/lark/bridge.js';
 
 const storage = new Storage(config.dataDir);
+// 委派:Claude 为主力,用户点名(@gemini)时可把审方案、写文档等只读的活交给外部 agent。
+// 必须在任何派发会话创建之前注入——会话构造时就决定要不要带上委派工具。
+if (config.delegateEnabled) {
+  storage.sweepStaleDelegations();
+  const gemini = new GeminiCliAdapter({ policyDir: path.join(config.delegationsDir, '.policy') });
+  configureDelegation({
+    storage,
+    adapters: new Map([[gemini.id, gemini]]),
+    rootDir: config.delegationsDir,
+    timeoutMs: Math.max(1, config.delegateTimeoutMin) * 60_000,
+  });
+  // 外部 agent 是独立进程组,后端被终止时不会跟着走:先把它们带走,再把同一个信号原样发回给自己。
+  // 用 once + 重发而不是 exit(0),退出方式仍是「被信号终止」,不改变 launchd「非正常退出才重启」的语义。
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(sig, () => {
+      abortAllDelegations();
+      process.kill(process.pid, sig);
+    });
+  }
+}
 const scheduler = new SchedulerService(storage);
 // 系统监控:有页面订阅才采;「无人查看时暂停」关掉时常驻
 const sysmon = new SysmonSampler(storage);

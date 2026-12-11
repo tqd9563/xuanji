@@ -24,6 +24,15 @@ export const config = {
   trashDir: process.env.XUANJI_TRASH_DIR ?? path.join(os.homedir(), '.xuanji', 'trash'),
   live2dDir: process.env.XUANJI_LIVE2D_DIR ?? path.join(os.homedir(), '.xuanji', 'live2d'),
   /**
+   * 委派产物目录:外部 agent(Gemini 等)交回的答复原文与文档草稿。草稿不可重建,故同样放用户目录;
+   * 不放项目目录是为了不污染 git 状态、不被同目录的后续会话继承。验收环境用环境变量指到别处以免与生产混放。
+   */
+  delegationsDir: process.env.XUANJI_DELEGATIONS_DIR ?? path.join(os.homedir(), '.xuanji', 'delegations'),
+  /** 单次委派的硬超时(分钟)。阶段 0 实测三次任务耗时 81s–450s,15 分钟留有余量 */
+  delegateTimeoutMin: Number(process.env.XUANJI_DELEGATE_TIMEOUT_MIN ?? 15),
+  /** 设为 off 可整体关闭委派(不注入工具、不识别点名) */
+  delegateEnabled: process.env.XUANJI_DELEGATE !== 'off',
+  /**
    * 噪音(非开发)目录分类。同时匹配编码目录名与解码路径,'-'/'/' 等价。
    * - scan(扫描归因):multica workspaces + narrate-cwd。narrate 是 baize multica 任务里
    *   `claude -p` 叙述会话的固定 cwd(如 ~/baize-runs/.narrate-cwd,历史上还有

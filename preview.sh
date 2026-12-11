@@ -91,7 +91,9 @@ fi
 echo "» 启动后端(:$API_PORT)…"
 LARK_MODE=off
 [ "${XUANJI_PREVIEW_LARK:-}" = "1" ] && LARK_MODE=on
+# 委派产物(Gemini 的答复与草稿)也落在验收环境自己的目录里,不与生产的 ~/.xuanji/delegations 混放
 XUANJI_PORT="$API_PORT" XUANJI_DATA_DIR="$RUN_DIR" XUANJI_LARK="$LARK_MODE" \
+  XUANJI_DELEGATIONS_DIR="$RUN_DIR/delegations" \
   pnpm --dir code/backend start > "$RUN_DIR/backend.log" 2>&1 &
 echo $! >> "$PID_FILE"
 
