@@ -325,7 +325,7 @@ export class SchedulerService {
           break;
       }
     });
-    session.send(job.prompt);
+    session.send(job.prompt, undefined, { auto: true });
   }
 
   /** 运行结束回写任务级状态:一次性直接终态;周期任务成功清零失败计数回到 pending,失败累加到阈值即熔断 */

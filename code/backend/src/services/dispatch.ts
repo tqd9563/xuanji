@@ -6,8 +6,12 @@
  * - blocked / 回合结束 → macOS 横幅(仅璇玑派发的会话)
  */
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { z } from 'zod';
 import {
+  createSdkMcpServer,
   query,
+  tool,
   type EffortLevel,
   type PermissionResult,
   type PermissionUpdate,
@@ -20,6 +24,27 @@ import { notifyMac } from '../adapters/notify.js';
 import type { SideQuestion, Storage } from '../storage/db.js';
 import { buildSlashCatalog, rememberSlashCatalog, withUsage, type SlashCmdInfo } from './slash-commands.js';
 import { normalizeModelCatalog, rememberModelCatalog } from './models.js';
+import { SessionDelegation, delegateToolDescription, type DelegateDeps } from './delegate/delegate.js';
+import { SCENE_IDS } from './delegate/scenes.js';
+
+// ---------- 委派(外部 agent) ----------
+
+/** SDK 给进程内 MCP 工具起的全名:mcp__<server>__<tool> */
+export const DELEGATE_TOOL = 'mcp__xuanji__delegate';
+
+/**
+ * 委派依赖(适配器、产物目录、超时),由 index.ts 启动时注入。
+ * null = 功能关闭:不注入工具、不识别点名——测试与 XUANJI_DELEGATE=off 走这条路。
+ */
+let delegateDeps: DelegateDeps | null = null;
+export function configureDelegation(deps: DelegateDeps | null) {
+  delegateDeps = deps;
+}
+
+/** 所有派发会话里进行中的委派一并中断(后端退出时调用,免得外部 agent 进程变孤儿) */
+export function abortAllDelegations() {
+  for (const s of sessions.values()) s.abortDelegation();
+}
 
 // ---------- 输入队列(streaming input) ----------
 
@@ -215,6 +240,8 @@ export class DispatchSession {
   private thinkingIndex: number | null = null;
   /** 当前思考块的起始时刻,用于给 thinking-end 计算耗时 */
   private thinkingStartAt: number | null = null;
+  /** 委派给外部 agent 的授权与执行;null = 功能关闭 */
+  private delegation: SessionDelegation | null = null;
 
   constructor(storage: Storage, opts: DispatchOpts) {
     this.storage = storage;
@@ -224,6 +251,18 @@ export class DispatchSession {
     this.resumeFrom = opts.resume ?? null;
     this.fork = opts.fork ?? false;
     this.queryOpts = { model: opts.model, effort: opts.effort, permissionMode: opts.permissionMode };
+    if (delegateDeps) {
+      this.delegation = new SessionDelegation(delegateDeps, {
+        cwd: this.cwd,
+        // 续接(非分叉)时 init 之前会话 id 就是 resumeFrom;分叉出的新会话不继承旧委派
+        sessionId: () => this.sessionId ?? (this.fork ? null : this.resumeFrom),
+        // 只改活动摘要、不发事件:一次委派上百次工具调用,逐条发事件会把回放缓冲挤爆
+        onProgress: (line) => {
+          this.activity = line;
+          this.lastEventAt = Date.now();
+        },
+      });
+    }
     this.startQuery(opts.resume, this.fork);
   }
 
@@ -281,10 +320,73 @@ export class DispatchSession {
             if (this.stderrTail.length > 40) this.stderrTail.shift();
           }
         },
-        canUseTool: (toolName, input, { suggestions, title }) => this.onPermission(toolName, input, suggestions, title),
+        /**
+         * 委派工具(进程内 MCP):每次起子进程都新建一份,处理函数闭包住本会话。
+         * 草稿与答复原文落在项目目录之外,加进可访问目录,Claude 读它们时不必逐次审批。
+         */
+        mcpServers: this.delegation ? { xuanji: this.delegateServer(this.delegation) } : undefined,
+        additionalDirectories: delegateDeps ? [delegateDeps.rootDir] : undefined,
+        canUseTool: (toolName, input, { suggestions, title }) =>
+          this.autoPermission(toolName, input) ?? this.onPermission(toolName, input, suggestions, title),
       },
     });
     void this.consume(this.q, ++this.gen);
+  }
+
+  private delegateServer(delegation: SessionDelegation) {
+    const deps = delegateDeps!;
+    const agents = [...deps.adapters.values()].map((a) => ({ id: a.id, label: a.label }));
+    return createSdkMcpServer({
+      name: 'xuanji',
+      version: '1.0.0',
+      // 工具调用的硬上限比委派自己的超时多留一分钟:让委派先超时、带着「已产出的部分」体面返回
+      timeout: deps.timeoutMs + 60_000,
+      tools: [
+        tool(
+          'delegate',
+          delegateToolDescription(agents),
+          {
+            agent: z.string().describe(`委派给谁:${agents.map((a) => a.id).join(' / ')}`),
+            scene: z.enum(SCENE_IDS as [string, ...string[]]).describe('场景:check 审方案 / plan 独立出方案 / write 写文档 / ask 随便问'),
+            brief: z.string().describe('任务简报:目标和为什么、不要动的、已排除的做法、怎样算做完;对方读不到的内容写在这里'),
+            continue_from: z.string().optional().describe('跨轮续接:上一次委派的编号'),
+            fresh: z.boolean().optional().describe('true = 不续接同一轮里刚才那次,开全新会话'),
+          },
+          async (args, extra) => {
+            const out = await delegation.call(args, (extra as { signal?: AbortSignal } | undefined)?.signal);
+            return { content: [{ type: 'text' as const, text: out.text }], isError: out.isError };
+          },
+        ),
+      ],
+    });
+  }
+
+  /**
+   * 不需要用户点审批卡就能定夺的两种情况;其余返回 null 交给 onPermission。
+   * 1. 委派工具:用户点了名就是授权,不再弹卡;没点名直接拒绝。(bypassPermissions 下本回调不触发,
+   *    工具处理函数里还有同样的判定,两处行为一致。)
+   * 2. 读委派产物目录里的文件:那是后端自己落的草稿和答复原文。
+   */
+  private autoPermission(toolName: string, input: Record<string, unknown>): Promise<PermissionResult> | null {
+    if (!this.delegation || !delegateDeps) return null;
+    if (toolName === DELEGATE_TOOL) {
+      if (this.delegation.authorized(input.agent)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
+      return Promise.resolve({
+        behavior: 'deny',
+        message: '未获授权:用户这一轮的消息里没有点名这个 agent。委派只能由用户发起,不要重试;如有必要,建议用户发一条带 @名字 的消息。',
+        interrupt: false,
+      });
+    }
+    if (toolName === 'Read' && typeof input.file_path === 'string') {
+      const rel = path.relative(delegateDeps.rootDir, path.resolve(input.file_path));
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
+    }
+    return null;
+  }
+
+  /** 中断进行中的委派(连带杀掉外部 agent 的进程组) */
+  abortDelegation() {
+    this.delegation?.abort();
   }
 
   // ---------- 事件流 ----------
@@ -487,6 +589,7 @@ export class DispatchSession {
               durationMs: (msg as { duration_ms?: number }).duration_ms ?? 0,
             });
             this.turnEnded = true;
+            this.delegation?.onTurnResult();
             this.applyBackgroundState();
             this.refreshChips();
             notifyMac(
@@ -737,8 +840,13 @@ export class DispatchSession {
 
   // ---------- 输入 / 控制 ----------
 
-  send(text: string, images?: InlineImage[]) {
+  /**
+   * @param opts.auto 这条消息不是人发的(定时任务到点、周报草稿自动生成)。无人值守时不识别 `@agent` 点名——
+   *   判定按「这条消息的来源」而不是「会话的出身」:定时任务跑出的会话被用户接手续聊后,用户发的消息照常能点名。
+   */
+  send(text: string, images?: InlineImage[], opts?: { auto?: boolean }) {
     if (this.hibernated) this.wake();
+    this.delegation?.onUserMessage(text, opts?.auto === true);
     // SDK 会话不写 ~/.claude/history.jsonl:prompt 流水记自有库,仪表盘时间线/统计据此补全
     // 续接(非分叉)时首条消息发在 init 之前,sessionId 尚空,但会话 id 就是 resumeFrom——照实归属,
     // 否则「用户接着聊过这个会话」的判定(定时会话认领回看板)会漏掉只发了一条的续接
@@ -769,6 +877,7 @@ export class DispatchSession {
   }
 
   async interrupt() {
+    this.delegation?.abort();
     await this.q?.interrupt().catch(() => {});
   }
 
@@ -843,6 +952,7 @@ export class DispatchSession {
   }
 
   async end() {
+    this.delegation?.abort();
     this.input.close();
     await this.q?.interrupt().catch(() => {});
   }
