@@ -19,3 +19,14 @@ describe("草稿按块切分(标出改动时逐块渲染)", () => {
     expect(splitBlocks("```\na\nb")).toEqual([{ text: "```\na\nb", kind: "fence" }]);
   });
 });
+
+describe("守卫:草稿抽屉开着时 Esc 不连带退回看板", () => {
+  // 2026-12-11 浏览器实测踩到:从看板进入的派发页里,Esc 关抽屉的同时还把页面切回了会话看板
+  it("派发页「Esc 返回看板」的判断里排除了打开着的抽屉", () => {
+    // 用 vite 的 ?raw 取源码,不引 node:fs——前端 tsconfig 不含 node 类型
+    const src = Object.values(import.meta.glob("../views/Dispatch.tsx", { query: "?raw", import: "default", eager: true }) as Record<string, string>)[0]!;
+    const i = src.indexOf("location.hash = 'sessions';", src.indexOf("e.key === 'Escape'"));
+    expect(i).toBeGreaterThan(0);
+    expect(src.slice(i - 260, i)).toContain(".drawer.show");
+  });
+});

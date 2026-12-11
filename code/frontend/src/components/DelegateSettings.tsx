@@ -206,7 +206,7 @@ export function DelegateFields({
         />
       </SettingsRow>
       <SettingsRow hit={hit} label="产物目录" desc="答复原文与文档草稿,按委派编号分目录;不自动清理" scope="acct">
-        <span className="xj-dg-det">
+        <span className="xj-dg-det" title={o.stats?.dir ?? undefined}>
           {o.stats ? `${o.stats.dir} · ${o.stats.count} 次委派 · ${fmtBytes(o.stats.bytes)}` : '—'}
         </span>
       </SettingsRow>

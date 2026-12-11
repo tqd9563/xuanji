@@ -3220,6 +3220,8 @@ tr.psk-child .skill-desc{font-size:.78125rem}
 
 /* ---------- 设置 › 委派 ---------- */
 .xj-dg-det { font-family: var(--mono); font-size: .6875rem; color: var(--faint); }
+/* 放在控件位的路径可能很长(验收环境的临时目录):限宽省略,别把左边的标签挤成竖排 */
+.stg-ctl > .xj-dg-det { max-width: min(46ch, 48vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .xj-dg-test { flex: 0 0 100%; margin: 2px 0 4px; padding: 0; list-style: none; display: grid; gap: 4px; font-size: .75rem; color: var(--muted); }
 .xj-dg-test[hidden] { display: none; }
 .xj-dg-test li { display: grid; grid-template-columns: 16px 68px minmax(0, 1fr); column-gap: 8px; align-items: baseline; }

@@ -1158,7 +1158,9 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
         e.preventDefault();
         location.hash = 'sessions';
       } else if (e.key === 'Escape') {
-        if (document.querySelector('.dd.open') || isTypingTarget(e.target)) return;
+        // 草稿抽屉开着时,这一下 Esc 只归抽屉(它自己监听并关闭),不能连带退回看板。
+        // 两个监听都挂在 document 上,此刻 React 还没提交抽屉的关闭,DOM 上仍是 .show
+        if (document.querySelector('.dd.open, .drawer.show') || isTypingTarget(e.target)) return;
         location.hash = 'sessions';
       }
     };
