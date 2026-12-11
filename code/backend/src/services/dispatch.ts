@@ -24,7 +24,7 @@ import { notifyMac } from '../adapters/notify.js';
 import type { SideQuestion, Storage } from '../storage/db.js';
 import { buildSlashCatalog, rememberSlashCatalog, withUsage, type SlashCmdInfo } from './slash-commands.js';
 import { normalizeModelCatalog, rememberModelCatalog } from './models.js';
-import { SessionDelegation, delegateToolDescription, type DelegateDeps } from './delegate/delegate.js';
+import { SessionDelegation, delegateToolDescription, type DelegateDeps, type DelegationView } from './delegate/delegate.js';
 import { SCENE_IDS } from './delegate/scenes.js';
 
 // ---------- 委派(外部 agent) ----------
@@ -39,6 +39,9 @@ export const DELEGATE_TOOL = 'mcp__xuanji__delegate';
 let delegateDeps: DelegateDeps | null = null;
 export function configureDelegation(deps: DelegateDeps | null) {
   delegateDeps = deps;
+}
+export function delegationDeps(): DelegateDeps | null {
+  return delegateDeps;
 }
 
 /** 所有派发会话里进行中的委派一并中断(后端退出时调用,免得外部 agent 进程变孤儿) */
@@ -116,6 +119,11 @@ export type DispatchEvent =
   | { ev: 'model-changed'; model: string }
   | { ev: 'compact'; trigger: 'manual' | 'auto'; preTokens: number; postTokens?: number }
   /** 旁路提问(/btw):三段式,答案落面板与自有库,永不进主对话 items */
+  /**
+   * 委派视图(REPLACE 语义,按 d.id):开始、过程中(节流)、结束、被拒各发一次整份快照。
+   * 前端用它渲染委派卡,取代那次 `mcp__xuanji__delegate` 工具调用的通用工具卡(按 d.toolUseId 对位)。
+   */
+  | { ev: 'delegate'; d: DelegationView }
   | { ev: 'btw-start'; requestId: string; question: string }
   | { ev: 'btw-result'; requestId: string; record: SideQuestion }
   | { ev: 'btw-error'; requestId: string; question: string; message: string }
@@ -242,6 +250,8 @@ export class DispatchSession {
   private thinkingStartAt: number | null = null;
   /** 委派给外部 agent 的授权与执行;null = 功能关闭 */
   private delegation: SessionDelegation | null = null;
+  /** 已在 assistant 消息里出现、尚未被工具处理函数认领的委派工具调用 id(先进先出) */
+  private delegateToolIds: string[] = [];
 
   constructor(storage: Storage, opts: DispatchOpts) {
     this.storage = storage;
@@ -261,6 +271,7 @@ export class DispatchSession {
           this.activity = line;
           this.lastEventAt = Date.now();
         },
+        onView: (d) => this.emit({ ev: 'delegate', d }),
       });
     }
     this.startQuery(opts.resume, this.fork);
@@ -326,8 +337,8 @@ export class DispatchSession {
          */
         mcpServers: this.delegation ? { xuanji: this.delegateServer(this.delegation) } : undefined,
         additionalDirectories: delegateDeps ? [delegateDeps.rootDir] : undefined,
-        canUseTool: (toolName, input, { suggestions, title }) =>
-          this.autoPermission(toolName, input) ?? this.onPermission(toolName, input, suggestions, title),
+        canUseTool: (toolName, input, { suggestions, title, toolUseID }) =>
+          this.autoPermission(toolName, input, toolUseID) ?? this.onPermission(toolName, input, suggestions, title),
       },
     });
     void this.consume(this.q, ++this.gen);
@@ -335,16 +346,20 @@ export class DispatchSession {
 
   private delegateServer(delegation: SessionDelegation) {
     const deps = delegateDeps!;
-    const agents = [...deps.adapters.values()].map((a) => ({ id: a.id, label: a.label }));
+    const settings = deps.settings();
+    const agents = [...deps.adapters.values()]
+      .filter((a) => settings.agents[a.id]?.enabled !== false)
+      .map((a) => ({ id: a.id, label: a.label }));
     return createSdkMcpServer({
       name: 'xuanji',
       version: '1.0.0',
-      // 工具调用的硬上限比委派自己的超时多留一分钟:让委派先超时、带着「已产出的部分」体面返回
-      timeout: deps.timeoutMs + 60_000,
+      // 工具调用的硬上限取「设置里能选的最长超时(30 分钟)再多一分钟」:让委派自己先超时、带着已产出的部分体面返回。
+      // 这个值在子进程起来时就定死,所以不能跟着设置现读。
+      timeout: 31 * 60_000,
       tools: [
         tool(
           'delegate',
-          delegateToolDescription(agents),
+          delegateToolDescription(agents, settings.maxCalls),
           {
             agent: z.string().describe(`委派给谁:${agents.map((a) => a.id).join(' / ')}`),
             scene: z.enum(SCENE_IDS as [string, ...string[]]).describe('场景:check 审方案 / plan 独立出方案 / write 写文档 / ask 随便问'),
@@ -353,7 +368,14 @@ export class DispatchSession {
             fresh: z.boolean().optional().describe('true = 不续接同一轮里刚才那次,开全新会话'),
           },
           async (args, extra) => {
-            const out = await delegation.call(args, (extra as { signal?: AbortSignal } | undefined)?.signal);
+            const x = extra as { signal?: AbortSignal; _meta?: Record<string, unknown> } | undefined;
+            // 这次工具调用的 id:优先取 CLI 随请求带来的;没有就从「已出现、未认领」的队列里取。
+            // assistant 消息与工具请求走同一条管道、先后到达,但两边的处理是异步的,等一拍再取。
+            const meta = x?._meta?.['claudecode/toolUseId'];
+            if (typeof meta !== 'string' && this.delegateToolIds.length === 0) await new Promise((r) => setImmediate(r));
+            const toolUseId = typeof meta === 'string' ? meta : this.delegateToolIds.shift() ?? null;
+            if (typeof meta === 'string') this.delegateToolIds = this.delegateToolIds.filter((i) => i !== meta);
+            const out = await delegation.call(args, { signal: x?.signal, toolUseId });
             return { content: [{ type: 'text' as const, text: out.text }], isError: out.isError };
           },
         ),
@@ -367,15 +389,15 @@ export class DispatchSession {
    *    工具处理函数里还有同样的判定,两处行为一致。)
    * 2. 读委派产物目录里的文件:那是后端自己落的草稿和答复原文。
    */
-  private autoPermission(toolName: string, input: Record<string, unknown>): Promise<PermissionResult> | null {
+  private autoPermission(toolName: string, input: Record<string, unknown>, toolUseId?: string): Promise<PermissionResult> | null {
     if (!this.delegation || !delegateDeps) return null;
     if (toolName === DELEGATE_TOOL) {
       if (this.delegation.authorized(input.agent)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
-      return Promise.resolve({
-        behavior: 'deny',
-        message: '未获授权:用户这一轮的消息里没有点名这个 agent。委派只能由用户发起,不要重试;如有必要,建议用户发一条带 @名字 的消息。',
-        interrupt: false,
-      });
+      // 这条路上工具处理函数不会被调用:在这里记下「没发出去」,界面与回放才有卡片可对
+      if (toolUseId) this.delegateToolIds = this.delegateToolIds.filter((i) => i !== toolUseId);
+      const message = '未获授权:用户这一轮的消息里没有点名这个 agent。委派只能由用户发起,不要重试;如有必要,建议用户发一条带 @名字 的消息。';
+      this.delegation.refuse(input, message, toolUseId);
+      return Promise.resolve({ behavior: 'deny', message, interrupt: false });
     }
     if (toolName === 'Read' && typeof input.file_path === 'string') {
       const rel = path.relative(delegateDeps.rootDir, path.resolve(input.file_path));
@@ -417,6 +439,17 @@ export class DispatchSession {
     if ((e.ev === 'delta' || e.ev === 'thinking-delta') && last?.ev === e.ev) {
       this.events[this.events.length - 1] = { ev: e.ev, text: last.text + e.text };
       return;
+    }
+    if (e.ev === 'delegate') {
+      // 同一次委派只在缓冲里占一格:后来的快照原地替换先前那条,位置保持在它开始的地方。
+      // 不这样做的话,一次上百次工具调用的委派会用进度快照把回放缓冲挤爆。
+      for (let i = this.events.length - 1; i >= 0 && i >= this.events.length - 400; i--) {
+        const x = this.events[i]!;
+        if (x.ev === 'delegate' && x.d.id === e.d.id) {
+          this.events[i] = e;
+          return;
+        }
+      }
     }
     this.events.push(e);
     this.eventAt.push(Date.now());
@@ -540,6 +573,7 @@ export class DispatchSession {
               if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
                 this.emit({ ev: 'assistant', text: b.text });
               } else if (b.type === 'tool_use' && b.name !== 'AskUserQuestion') {
+                if (b.name === DELEGATE_TOOL) this.delegateToolIds.push(String(b.id));
                 // AskUserQuestion 单独走 onPermission → 'question' 事件渲染成提问卡(见下),
                 // 这里若照常 emit 通用 'tool' 事件,会在提问卡上方多出一张重复的原始 JSON 工具卡
                 // (compact() 500 字符截断还会把 JSON 切成语法不完整的半截),观感像"坏了/context 丢了"。

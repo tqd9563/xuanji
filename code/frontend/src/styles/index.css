@@ -3116,3 +3116,140 @@ tr.psk-child .skill-desc{font-size:.78125rem}
 @media (prefers-reduced-motion: reduce) {
   .xjm-brow, .xjm-kbd { transition: none; }
 }
+
+/* =====================================================================
+   委派外部 agent:委派卡 / 草稿抽屉 / @ 联想 / 设置 › 委派。
+   规范见 DESIGN.md「委派」,获批原型 wiki/design/prototype-delegate.html。类名一律 xj-dg- 前缀。
+   ===================================================================== */
+
+/* ---------- 气泡里的点名:紫 = 模型身份 / 编排,与委派卡的对象名同色 ---------- */
+.xj-dg-at {
+  font-family: var(--mono); font-size: .92em; color: var(--violet);
+  background: var(--tint-violet); border-radius: 4px; padding: 0 5px;
+}
+
+/* ---------- 委派卡:与工具卡同宽同圆角;头部两行——第一行是谁/做什么/状态,第二行是此刻在干什么或交回了什么 ---------- */
+.xj-dg {
+  border: 1px solid var(--line-soft); border-radius: var(--r-s); background: var(--surface);
+  margin: 8px 0; max-width: 68ch; overflow: hidden;
+}
+.xj-dg-head {
+  display: grid; grid-template-columns: auto auto auto 1fr auto; align-items: center;
+  column-gap: 8px; row-gap: 5px; width: 100%; padding: 8px 12px; text-align: left; cursor: pointer;
+  font-size: .75rem; color: var(--muted);
+}
+.xj-dg-head:hover { background: var(--hover); }
+.xj-dg-who { font-family: var(--mono); color: var(--violet); white-space: nowrap; }
+.xj-dg-head .pill, .xj-dg-head .tag { justify-self: start; }
+.xj-dg-time { font-family: var(--mono); font-size: .6875rem; color: var(--faint); justify-self: end; white-space: nowrap; }
+.xj-dg-chev { color: var(--faint); transition: transform 180ms var(--ease); }
+.xj-dg.open .xj-dg-chev { transform: rotate(180deg); }
+.xj-dg-line {
+  grid-column: 1 / -1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: .71875rem; color: var(--muted);
+}
+.xj-dg-line .fn { color: var(--blue); }
+.xj-dg-line .sep { color: var(--faint); padding: 0 6px; }
+.xj-dg[data-state="failed"] .xj-dg-line { color: var(--red); }
+.xj-dg[data-state="refused"] .xj-dg-who { color: var(--muted); }
+
+.xj-dg-body { display: none; border-top: 1px solid var(--line-soft); }
+.xj-dg.open .xj-dg-body { display: block; }
+.xj-dg-tabs { padding: 10px 12px 0; }
+.xj-dg-tabs .filter-tabs button .n { font-family: var(--mono); font-weight: 400; margin-left: 4px; color: var(--faint); }
+.xj-dg-pane { padding: 10px 12px 12px; font-size: .75rem; }
+.xj-dg-pane[hidden] { display: none; }
+.xj-dg-lab { font-size: .6875rem; font-weight: 600; color: var(--muted); margin: 0 0 6px; display: flex; gap: 8px; align-items: baseline; }
+.xj-dg-lab small { font-weight: 400; color: var(--faint); }
+.xj-dg-lab + * + .xj-dg-lab, .xj-dg-quote + .xj-dg-lab { margin-top: 14px; }
+.xj-dg-quote {
+  background: var(--surface-2); border-radius: var(--r-s); padding: 8px 10px;
+  color: var(--ink); font-size: .8125rem; white-space: pre-wrap;
+}
+.xj-dg-brief { white-space: pre-wrap; font-family: var(--mono); font-size: .71875rem; line-height: 1.6; color: var(--muted); margin: 0; }
+
+/* 过程记录:时间 / 工具 / 参数 三列,等宽小字,扫一眼知道它读了什么 */
+.xj-dg-log { list-style: none; margin: 0; padding: 0; max-height: 264px; overflow: auto; font-family: var(--mono); font-size: .71875rem; }
+.xj-dg-log li { display: grid; grid-template-columns: 40px 104px minmax(0, 1fr); column-gap: 10px; padding: 2px 0; color: var(--muted); }
+.xj-dg-log .t { color: var(--faint); text-align: right; }
+.xj-dg-log .fn { color: var(--blue); white-space: nowrap; }
+.xj-dg-log .arg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xj-dg-log li.err .arg { color: var(--amber); }
+.xj-dg-log li.err .arg::after { content: " · " attr(data-why); color: var(--faint); }
+.xj-dg-log li.now .fn::after { content: "…"; color: var(--jade); }
+.xj-dg-note { margin-top: 8px; font-size: .6875rem; color: var(--faint); }
+
+/* 答复:限高 + 渐隐,与思考卡同一套「展开全文」 */
+.xj-dg-answer { position: relative; max-height: 300px; overflow: hidden; }
+.xj-dg-answer.all { max-height: none; }
+.xj-dg-answer:not(.all)::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 56px; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--surface));
+}
+.xj-dg-answer .md { font-size: .78125rem; }
+.xj-dg-more { margin-top: 6px; font-size: .6875rem; color: var(--muted); text-decoration: underline dotted; text-underline-offset: 3px; }
+.xj-dg-more:hover { color: var(--jade); }
+.xj-dg-fail { color: var(--ink); font-size: .8125rem; }
+.xj-dg-fail p { margin: 0 0 8px; }
+.xj-dg-fail code { font-family: var(--mono); font-size: .92em; color: var(--red); }
+.xj-dg-fail .hint { color: var(--muted); font-size: .75rem; }
+
+.xj-dg-foot {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px;
+  border-top: 1px solid var(--line-soft); font-size: .6875rem; color: var(--faint);
+}
+.xj-dg-foot .path { font-family: var(--mono); min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xj-dg-foot .meta { font-family: var(--mono); white-space: nowrap; }
+
+/* ---------- 输入框:@ 联想复用 .xj-slash 面板;底栏提示在消息带点名时换成授权说明 ---------- */
+.xj-dg-hint { color: var(--muted); }
+.xj-dg-ro { font-size: .5625rem; font-weight: 600; line-height: 1; padding: 2px 5px; border-radius: 3px; margin-right: 7px; vertical-align: 1px;
+  color: var(--violet); background: color-mix(in oklab, var(--violet) 14%, var(--surface)); }
+.xj-slash-item.sel .xj-dg-ro { color: var(--ink); background: color-mix(in oklab, var(--violet) 30%, var(--surface)); }
+.xj-dg-manage { color: var(--faint); }
+
+/* ---------- 草稿抽屉 ---------- */
+.xj-dg-dbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.xj-dg-dbar .xj-dg-sw { display: inline-flex; align-items: center; gap: 8px; font-size: .75rem; color: var(--muted); cursor: pointer; margin-left: auto; }
+.xj-dg-dbar .xj-dg-sw[hidden] { display: none; }
+.xj-dg-draft .md { max-width: 72ch; }
+.xj-dg-chg { background: color-mix(in oklab, var(--amber) 11%, transparent); border-radius: 4px; box-shadow: 0 0 0 4px color-mix(in oklab, var(--amber) 11%, transparent); }
+.xj-dg-chgn { font-size: .6875rem; color: var(--amber); font-family: var(--mono); }
+.drawer-foot .xj-dg-path { font-family: var(--mono); font-size: .6875rem; color: var(--faint); min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xj-dg-how { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: .75rem; color: var(--faint); }
+
+/* ---------- 设置 › 委派 ---------- */
+.xj-dg-det { font-family: var(--mono); font-size: .6875rem; color: var(--faint); }
+/* 放在控件位的路径可能很长(验收环境的临时目录):限宽省略,别把左边的标签挤成竖排 */
+.stg-ctl > .xj-dg-det { max-width: min(46ch, 48vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xj-dg-test { flex: 0 0 100%; margin: 2px 0 4px; padding: 0; list-style: none; display: grid; gap: 4px; font-size: .75rem; color: var(--muted); }
+.xj-dg-test[hidden] { display: none; }
+.xj-dg-test li { display: grid; grid-template-columns: 16px 68px minmax(0, 1fr); column-gap: 8px; align-items: baseline; }
+.xj-dg-test .ic { font-family: var(--mono); color: var(--faint); }
+.xj-dg-test .k { color: var(--ink); }
+.xj-dg-test li[data-s="ok"] .ic { color: var(--green); }
+.xj-dg-test li[data-s="bad"] .ic, .xj-dg-test li[data-s="bad"] .v { color: var(--red); }
+.xj-dg-test li[data-s="run"] .ic { color: var(--jade); animation: xj-dg-blink 1s steps(1) infinite; }
+.xj-dg-test li[data-s="wait"] { color: var(--faint); }
+.xj-dg-test li[data-s="wait"] .k { color: var(--faint); }
+@keyframes xj-dg-blink { 50% { opacity: .25; } }
+.xj-dg-conn { display: inline-flex; align-items: center; gap: 7px; font-size: .8125rem; color: var(--ink); white-space: nowrap; }
+.xj-dg-conn i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; }
+.xj-dg-conn[data-s="bad"] i { background: var(--red); }
+.xj-dg-conn[data-s="none"] { color: var(--muted); }
+.xj-dg-conn[data-s="none"] i { background: var(--faint); }
+.stg-row.xj-dg-wrap { flex-wrap: wrap; }
+
+@media (max-width: 430px) {
+  .xj-dg-log li { grid-template-columns: 34px 84px minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xj-dg-chev { transition: none; }
+  .xj-dg-test li[data-s="run"] .ic { animation: none; }
+}
+
+/* 草稿「标出改动」时按块渲染:列表被拆成逐项,相邻两项之间不要多出列表的上下外边距 */
+.xj-dg-marked .xj-dg-item ul, .xj-dg-marked .xj-dg-item ol { margin-top: 0; margin-bottom: 0; }
+.xj-dg-marked .xj-dg-item + :not(.xj-dg-item) { margin-top: .6em; }
+.xj-dg-marked pre .xj-dg-chg { display: inline-block; min-width: 100%; box-shadow: none; border-radius: 0; }
+.xj-dg-draft .xj-dg-note { color: var(--faint); font-size: .75rem; }

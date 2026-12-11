@@ -101,7 +101,7 @@ export interface AgentSession {
 export type ReplayEvent =
   | { kind: 'user'; text: string; ts?: string }
   | { kind: 'assistant'; text: string; model?: string; ts?: string }
-  | { kind: 'tool'; name: string; input: string; output?: string; isError?: boolean }
+  | { kind: 'tool'; id?: string; name: string; input: string; output?: string; isError?: boolean }
   | { kind: 'raw'; type: string; json: string }
   | {
       /** PR/MR 链接:Claude Code 在创建、push、合并时各写一条 pr-link 元事件 */

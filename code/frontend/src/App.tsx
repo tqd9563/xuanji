@@ -45,7 +45,7 @@ export default function App() {
   const { data: projectsData } = usePoll(api.projects, 60_000);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** 打开设置时直接落到的分区(终端浮层的 ⚙ 用);null = 停在上次的分区 */
-  const [settingsSec, setSettingsSec] = useState<'term' | null>(null);
+  const [settingsSec, setSettingsSec] = useState<'term' | 'delegate' | null>(null);
   const localPrefs = useLocalPrefs();
   const wallUrl = wallSrcUrl(wall);
 
@@ -291,7 +291,13 @@ export default function App() {
           <Sessions active={isShown('sessions')} registerHandle={(h) => (sessionsHandle.current = h)} />
         </section>
         <section className={cn('view', isShown('dispatch') && 'active')}>
-          <Dispatch active={isShown('dispatch')} />
+          <Dispatch
+            active={isShown('dispatch')}
+            onOpenSettings={(sec) => {
+              setSettingsSec(sec);
+              setSettingsOpen(true);
+            }}
+          />
         </section>
         <section className={cn('view', isShown('skills') && 'active')}>
           {isShown('skills') && <Skills />}

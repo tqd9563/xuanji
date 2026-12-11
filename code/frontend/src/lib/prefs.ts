@@ -174,6 +174,7 @@ export const DEFAULT_ACCOUNT: AccountPrefs = {
   monitor: { mem: true, cpu: true, interval: 10, debounce: 2, pauseIdle: true, cpuWarn: 60, cpuCrit: 85, idleExit: 30 },
   terminal: { cwdMode: 'session', navMode: 'keep' },
   lark: { enabled: false, push: 'locked' },
+  delegate: { gemini: { enabled: true, model: '' }, maxCalls: 2, timeoutMin: 15 },
 };
 
 let account: AccountPrefs = DEFAULT_ACCOUNT;
@@ -192,6 +193,7 @@ export async function loadAccount(): Promise<AccountPrefs> {
       ...r.prefs,
       terminal: r.prefs.terminal ?? DEFAULT_ACCOUNT.terminal,
       lark: r.prefs.lark ?? DEFAULT_ACCOUNT.lark,
+      delegate: r.prefs.delegate ?? DEFAULT_ACCOUNT.delegate,
     };
     accountLoaded = true;
     accEmit();
@@ -210,6 +212,11 @@ export async function patchAccount(p: Partial<AccountPrefs>) {
     monitor: { ...account.monitor, ...(p.monitor ?? {}) },
     terminal: { ...account.terminal, ...(p.terminal ?? {}) },
     lark: { ...account.lark, ...(p.lark ?? {}) },
+    delegate: {
+      ...account.delegate,
+      ...(p.delegate ?? {}),
+      gemini: { ...account.delegate.gemini, ...(p.delegate?.gemini ?? {}) },
+    },
   };
   accEmit();
   try {

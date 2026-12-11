@@ -1,6 +1,8 @@
 /** 派发页状态机:/ws/dispatch 双向流 → 消息列表 + agent 状态 + 用量指示 */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/api/client';
+import type { DelegationView } from '@/api/types';
+import { mergeViews } from '@/lib/delegate';
 import type { Prompt, SideQuestion } from '@/api/types';
 import type { SlashCmdInfo } from '@/lib/slash';
 
@@ -68,6 +70,16 @@ export interface BtwState {
 }
 
 const BTW_EMPTY: BtwState = { sessionId: null, inFlight: null, records: [], error: null };
+
+/**
+ * 本会话的委派视图。与旁路记录同理按会话挂载、自带 sessionId 归属:
+ * 换会话时整份替换,不靠各个入口记得去清。
+ */
+export interface DelegationState {
+  sessionId: string | null;
+  views: DelegationView[];
+}
+const DELEGATION_EMPTY: DelegationState = { sessionId: null, views: [] };
 
 export interface AgentStatus {
   state: 'idle' | 'working' | 'awaiting-permission' | 'ended' | 'none';
@@ -172,6 +184,7 @@ export function useDispatch() {
   /** 命令使用频率(含璇玑自己拦截的那几条),前端的内置命令表按它排序 */
   const [commandUses, setCommandUses] = useState<Record<string, number>>({});
   const [btw, setBtw] = useState<BtwState>(BTW_EMPTY);
+  const [delegation, setDelegation] = useState<DelegationState>(DELEGATION_EMPTY);
   const wsRef = useRef<WebSocket | null>(null);
   const startedRef = useRef(false);
   const restoringRef = useRef(false);
@@ -330,6 +343,13 @@ export function useDispatch() {
           ...sealThinking(prev),
           { t: 'tool', id: String(e.id), name: String(e.name), input: String(e.input) },
         ]);
+        break;
+      case 'delegate':
+        // 委派视图是整份快照(REPLACE,按委派编号):开始、过程中、结束各来一次
+        if (e.d && typeof e.d === 'object') {
+          const d = e.d as DelegationView;
+          setDelegation((cur) => ({ ...cur, views: mergeViews(cur.views, [d]) }));
+        }
         break;
       case 'tool-result':
         setItems((prev) =>
@@ -661,6 +681,7 @@ export function useDispatch() {
     // commands 有意不清:命令目录跨会话基本不变,留着新会话就不必空一轮等 init,
     // 真列表一到自会整份替换(REPLACE 语义)
     setBtw(BTW_EMPTY);
+    setDelegation(DELEGATION_EMPTY);
   }, [clearPendingDelta]);
 
   /** 拉旁路记录用的会话 id:入口登记的已知 id 最权威(续接/接回进入的就是它),
@@ -692,6 +713,27 @@ export function useDispatch() {
         });
       })
       .catch(() => {/* 记录拉不到不影响提问;面板空态兜底 */});
+    return () => {
+      alive = false;
+    };
+  }, [btwSessionId]);
+
+  // 委派记录同样按会话装载:接回、续接、刷新页面后,卡片从库里读回,不只活在本 tab 的内存里
+  useEffect(() => {
+    if (!btwSessionId) {
+      setDelegation(DELEGATION_EMPTY);
+      return;
+    }
+    setDelegation((d) => (d.sessionId === btwSessionId ? d : { sessionId: btwSessionId, views: d.sessionId === null ? d.views : [] }));
+    let alive = true;
+    api
+      .delegations(btwSessionId)
+      .then(({ delegations }) => {
+        if (!alive) return;
+        // 库里的是底,本地刚收到的实时快照盖在上面(进行中的委派库里只有 running 的空壳)
+        setDelegation((d) => ({ sessionId: btwSessionId, views: mergeViews(delegations, d.sessionId === btwSessionId ? d.views : []) }));
+      })
+      .catch(() => {/* 拉不到就只有实时事件带来的那些;卡片缺席时退回通用工具卡 */});
     return () => {
       alive = false;
     };
@@ -738,5 +780,5 @@ export function useDispatch() {
   }, []);
 
   const started = startedRef.current;
-  return { items, status, chips, sessionId, model, costUsd, turn, started, attachedHistory, seedOffset, attachLen: attachLenRef.current, attachGen, commands, commandUses, btw, noteSessionId, send, attach, decide, answer, interrupt, changeModel, reset, pushNote, seedHistory, askBtw, cancelBtw, markBtwMemory, clearBtwError };
+  return { items, status, chips, sessionId, model, costUsd, turn, started, attachedHistory, seedOffset, attachLen: attachLenRef.current, attachGen, commands, commandUses, btw, delegations: delegation.views, noteSessionId, send, attach, decide, answer, interrupt, changeModel, reset, pushNote, seedHistory, askBtw, cancelBtw, markBtwMemory, clearBtwError };
 }

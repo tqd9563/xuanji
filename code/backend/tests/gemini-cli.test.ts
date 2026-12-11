@@ -39,6 +39,8 @@ describe('gemini 事件流解析(契约:gemini CLI 0.70.0 的真实输出)', () 
 
   it('工具结果区分成功与失败', () => {
     expect(events.filter((e) => e.type === 'tool_result').map((e) => e.ok)).toEqual([true, false]);
+    // 失败原因翻成一句人话:这条是真实运行里读 .planning/ 被挡住的报错
+    expect(events.filter((e) => e.type === 'tool_result')[1]).toMatchObject({ why: '被忽略规则挡住' });
   });
 
   it('result 成功', () => {
@@ -99,6 +101,19 @@ describe('gemini 报错分类与密钥文件', () => {
     fs.writeFileSync(file, '# 注释\nexport GEMINI_API_KEY="abc=123"\nGOOGLE_GEMINI_BASE_URL=https://example.test/v1 # 行尾注释\n');
     expect(loadGeminiEnv(file)).toEqual({ GEMINI_API_KEY: 'abc=123', GOOGLE_GEMINI_BASE_URL: 'https://example.test/v1' });
     expect(loadGeminiEnv(path.join(dir, 'missing'))).toEqual({});
+  });
+});
+
+describe('gemini 模型配置读取', () => {
+  it('取默认模型与出现过的模型名;文件缺失或损坏时给空', async () => {
+    const { readGeminiModels } = await import('../src/adapters/gemini-cli.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-gset-'));
+    const file = path.join(dir, 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ model: { name: 'gemini-4-argon' }, modelConfigs: { customAliases: { a: { modelConfig: { model: 'gemini-3.7-flash' } }, b: { modelConfig: { model: 'gemini-4-argon' } } } } }));
+    expect(readGeminiModels(file)).toEqual({ defaultModel: 'gemini-4-argon', models: ['gemini-4-argon', 'gemini-3.7-flash'] });
+    expect(readGeminiModels(path.join(dir, 'missing.json'))).toEqual({ defaultModel: null, models: [] });
+    fs.writeFileSync(file, '{坏的');
+    expect(readGeminiModels(file)).toEqual({ defaultModel: null, models: [] });
   });
 });
 
