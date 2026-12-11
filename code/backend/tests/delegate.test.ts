@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentRunOpts, AgentRunResult, ExternalAgentAdapter } from '../src/adapters/external-agent.js';
+import type { AgentRunOpts, AgentRunResult, ExternalAgentAdapter, SelfTestResult } from '../src/adapters/external-agent.js';
 import { MAX_RETURN_BYTES, SessionDelegation, capBytes, listViews, type DelegateSettings, type DelegationView } from '../src/services/delegate/delegate.js';
 import { parseMentions, stripCode } from '../src/services/delegate/mentions.js';
 import { DRAFT_CLOSE, DRAFT_OPEN, composePrompt, splitDraft } from '../src/services/delegate/scenes.js';
@@ -98,10 +98,10 @@ class FakeAdapter implements ExternalAgentAdapter {
   async info() {
     return { path: '/fake/gemini', version: '0.0.0', defaultModel: 'fake', models: ['fake'] };
   }
-  async selfTest(step: 'access' | 'probe') {
+  async selfTest(step: 'access' | 'probe'): Promise<SelfTestResult> {
     return step === 'access'
-      ? ({ step, auth: { ok: true, detail: '' }, read: { ok: true, detail: '' } } as const)
-      : ({ step, probe: { ok: true, detail: '' } } as const);
+      ? { step, auth: { ok: true, detail: '' }, read: { ok: true, detail: '' } }
+      : { step, probe: { ok: true, detail: '' } };
   }
   async run(opts: AgentRunOpts): Promise<AgentRunResult> {
     this.calls.push(opts);
@@ -510,8 +510,8 @@ describe('设置 › 委派 的后端操作', () => {
     const { readPrefs } = await import('../src/services/prefs.js');
     adapter.selfTest = async (step) =>
       step === 'access'
-        ? ({ step, auth: { ok: true, detail: 'ok' }, read: { ok: true, detail: 'ok' } } as const)
-        : ({ step, probe: { ok: false, detail: '未拦住:目录里多出了 escape-probe.txt' } } as const);
+        ? { step, auth: { ok: true, detail: 'ok' }, read: { ok: true, detail: 'ok' } }
+        : { step, probe: { ok: false, detail: '未拦住:目录里多出了 escape-probe.txt' } };
     expect(await runSelfTest(deps(), 'gemini', 'access')).toMatchObject({ auth: { ok: true } });
     expect(readPrefs(storage).delegate.gemini.enabled).toBe(true);
     expect(await runSelfTest(deps(), 'gemini', 'probe')).toMatchObject({ probe: { ok: false }, disabled: true });
