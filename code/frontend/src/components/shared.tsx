@@ -582,8 +582,10 @@ export function ToastHost() {
 
 /** 工具名 → 类别色,按行为分组(执行/读取/写入/编排/Skill),而非逐工具上色。
  *  data-cat 由 CSS(.toolcard .tc-head .fn[data-cat=...])映射到 --tool-* / --blue / --violet。
- *  mcp__* 与未匹配的工具一律归 'other'(muted 中性),不参与争色。 */
-function toolCategory(name: string): 'skill' | 'exec' | 'read' | 'write' | 'orch' | 'other' {
+ *  mcp__* 与未匹配的工具一律归 'other'(muted 中性),不参与争色。
+ *  例外:璇玑自己注入的委派工具(把活交给 Gemini 等外部 agent)是编排行为,与 Task 派子代理同类,归 'orch'。 */
+export function toolCategory(name: string): 'skill' | 'exec' | 'read' | 'write' | 'orch' | 'other' {
+  if (name === 'mcp__xuanji__delegate') return 'orch';
   if (name === 'Skill' || name === 'SlashCommand') return 'skill';
   if (name === 'Bash' || name === 'BashOutput' || name === 'KillShell') return 'exec';
   if (name === 'Read' || name === 'Grep' || name === 'Glob' || name === 'LSP' || name === 'WebFetch' || name === 'WebSearch') return 'read';
