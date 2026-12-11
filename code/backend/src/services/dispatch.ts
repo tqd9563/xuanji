@@ -716,7 +716,7 @@ export class DispatchSession {
   /**
    * 主动拉取权威用量指示(回合开始/结束时):
    * - getContextUsage → 上下文占用(与终端 /context 同源)
-   * - usage 控制请求 → claude.ai 官方 five_hour/seven_day 利用率(0-100)
+   * - usage 控制请求 → claude.ai 官方 seven_day 利用率(0-100);five_hour 会话窗口已被 Claude 取消,不再下发
    * 被动 rate_limit_event 很少出现,不能作为唯一来源。
    */
   private refreshChips() {
@@ -735,16 +735,14 @@ export class DispatchSession {
       .then((u) => {
         const rl = u.rate_limits;
         if (!u.rate_limits_available || !rl) return;
-        for (const kind of ['five_hour', 'seven_day'] as const) {
-          const w = rl[kind];
-          if (w?.utilization != null) {
-            this.emit({
-              ev: 'rate-limit',
-              kind,
-              utilization: Math.max(0, Math.min(100, w.utilization)),
-              resetsAt: w.resets_at ? Date.parse(w.resets_at) : undefined,
-            });
-          }
+        const w = rl.seven_day;
+        if (w?.utilization != null) {
+          this.emit({
+            ev: 'rate-limit',
+            kind: 'seven_day',
+            utilization: Math.max(0, Math.min(100, w.utilization)),
+            resetsAt: w.resets_at ? Date.parse(w.resets_at) : undefined,
+          });
         }
         // 模型级周窗口:优先服务端 model_scoped[](自带 display_name,如 Fable),
         // 缺失时兜底老字段 seven_day_opus。kind 固定 model_weekly,不能以 seven_day 开头——

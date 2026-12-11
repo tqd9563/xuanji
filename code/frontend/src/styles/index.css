@@ -1006,7 +1006,7 @@ button.tok-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -
 
 /* ============ 派发 ============ */
 .dispatch { display: flex; flex-direction: column; height: calc(100vh - 128px); min-height: 480px; }
-/* 会话状态条(紧贴输入框上方):会话标识(左端)→ 用量指示(对齐 claude-hud:Context / Usage / Weekly)→ agent 实时状态(auto 顶到最右) */
+/* 会话状态条(紧贴输入框上方):会话标识(左端)→ 用量指示(Context / Weekly)→ agent 实时状态(auto 顶到最右) */
 .chat-status { display: flex; align-items: center; gap: 14px; padding: 8px 6px 0; font-size: 0.6875rem; color: var(--muted); }
 /* 会话标识:名称按所属项目的锁明度分类色「荧光」呈现(叠一层同色低透光晕,呼应「数据是唯一发光的东西」),
    项目身份编码进颜色后不再单列项目芯片;未命名态转 faint 中性、去光晕以区分「待命名」。
@@ -2116,15 +2116,15 @@ body.wall-glass .modal.stg-modal { background: var(--surface-opaque); }
      恰好容得下,没暴露)。恢复 min-height:0 后 chat 随容器收缩、内部滚动,底部三件套恒可见。 */
   .chat { padding: 14px 14px 6px; min-height: 0; max-height: none; }
   /* 会话标识挪进消息区顶部(见 Dispatch.tsx),状态条腾出整行只放用量条 + agent 状态——
-     2026-07-16 真机反馈修复:三段挤一行导致 Context/Usage/Weekly 用量条被推出可视区外,只能靠横滑才看得见 */
+     2026-07-16 真机反馈修复:三段挤一行导致用量条被推出可视区外,只能靠横滑才看得见 */
   .chat-sessctx-mobile { display: block; margin-bottom: 12px; }
   .chat-sessctx-mobile .sess-ctx { max-width: 100%; }
   .chat-status .sess-ctx { display: none; }
   .chat-status { flex-wrap: nowrap; gap: 10px; padding: 10px 4px; overflow-x: auto; scrollbar-width: none; } /* 空间紧张时兜底横滑,正常宽度下不需要 */
   .chat-status::-webkit-scrollbar { display: none; }
   .u-chips { flex: 1; min-width: 0; justify-content: space-between; gap: 8px; }
-  /* 窄屏:标签让位给「条 + % + 倒计时」——Context/Usage/Weekly 的顺序固定,颜色与位置已足够辨识,
-     完整标签仍在 title 里。gap 收紧到 5px 让三段挤得下,不再靠横滑找 Weekly。 */
+  /* 窄屏:标签让位给「条 + % + 倒计时」——Context/Weekly 的顺序固定,颜色与位置已足够辨识,
+     完整标签仍在 title 里。gap 收紧到 5px,不再靠横滑找 Weekly。 */
   .u-chip { flex: 1; min-width: 0; justify-content: center; gap: 5px; }
   .u-chip .u-lab { display: none; }
   .u-bar { width: 44px; }
