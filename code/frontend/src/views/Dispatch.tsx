@@ -1517,7 +1517,7 @@ export function Dispatch({ active }: { active: boolean }) {
           />
           {/* 移动端:会话标识挪进消息区顶部随内容滚动,让出状态条的横向空间给用量条(见下方 .chat-status)——
               桌面维持原样(标识常驻状态条最左端),两端各显示一份,靠 CSS 二选一(2026-07-16 真机反馈修复:
-              状态条三段挤在一行导致 Context/Usage/Weekly 用量条被推出可视区、只能横滑才看得见)。 */}
+              状态条三段挤在一行导致用量条被推出可视区、只能横滑才看得见)。 */}
           {isMobile && sessCtx && (
             <div className="chat-sessctx-mobile">
               <SessCtxBadge ctx={sessCtx} />
@@ -1629,13 +1629,6 @@ export function Dispatch({ active }: { active: boolean }) {
           {!isMobile && sessCtx && <SessCtxBadge ctx={sessCtx} />}
           <span className="u-chips">
             <Chip label="Context" pct={d.chips.contextPct} now={nowTick} />
-            <Chip
-              label="Usage"
-              pct={d.chips.fiveHourPct}
-              resetsAt={d.chips.fiveHourResetsAt}
-              windowMs={FIVE_HOUR_MS}
-              now={nowTick}
-            />
             <WeeklyChip
               pct={d.chips.sevenDayPct}
               modelPct={d.chips.modelWeeklyPct}
@@ -2104,8 +2097,8 @@ export function Dispatch({ active }: { active: boolean }) {
   );
 }
 
-/** 两个配额窗口的时长(与 Claude 订阅口径一致):用于把 resetsAt 反推成「窗口已过去多少」 */
-const FIVE_HOUR_MS = 5 * 60 * 60 * 1000;
+/** 周配额窗口的时长(与 Claude 订阅口径一致):用于把 resetsAt 反推成「窗口已过去多少」。
+ *  5 小时会话窗口已被 Claude 取消(2026-12),状态条只剩 Context 与 Weekly。 */
 const SEVEN_DAY_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 用量三档取色:<50% 玉(健康)/ 50–75% 琥珀(注意)/ ≥75% 红(告警) */
