@@ -449,6 +449,8 @@ export interface ScheduledJob {
   updatedAt: number;
   /** 下次触发时间(epoch ms),由 croner 计算回填,pending 态才有意义 */
   nextRunAt: number | null;
+  /** 飞书通知机器人:机器人 id('xuanji' 或 app_id)或 'none'(不通过飞书通知)。存量任务迁移为 'none' */
+  notifyBot: string;
 }
 
 export interface ScheduledRun {

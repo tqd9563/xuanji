@@ -36,6 +36,7 @@ import type { SysmonSampler } from '../services/sysmon/sampler.js';
 import { isLocalRequest, type TerminalManager } from '../services/terminal.js';
 import { readGhostty, readSystemHotkeys } from '../adapters/ghostty.js';
 import type { LarkBridge } from '../services/lark/bridge.js';
+import type { NotifyBotService } from '../services/lark/notify-bots.js';
 
 const DAY = 86_400_000;
 const execFileP = promisify(execFile);
@@ -52,6 +53,7 @@ export function createApi(
   sysmon?: SysmonSampler,
   terminals?: TerminalManager,
   lark?: LarkBridge,
+  notifyBots?: NotifyBotService,
 ) {
   const api = new Hono();
 
@@ -211,6 +213,37 @@ export function createApi(
     if (!lark) return c.json({ error: 'lark bridge unavailable' }, 503);
     return c.json(await lark.sendTest());
   });
+
+  /* ---------- 通知机器人(设置 › 飞书 › 通知机器人;定时任务的飞书通知通道) ---------- */
+  const nb = async (c: Context, fn: (svc: NotifyBotService) => unknown | Promise<unknown>, opts: { local?: boolean } = {}) => {
+    if (!notifyBots) return c.json({ error: 'notify bots unavailable' }, 503);
+    // 增删机器人、改接收人决定「谁的凭证、发给谁」:只接受本机直连
+    if (opts.local && !localOnly(c)) return c.json({ error: '只能在本机操作' }, 403);
+    try {
+      return c.json((await fn(notifyBots)) as object);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  };
+  api.get('/lark/notify-bots', (c) => nb(c, (s) => s.list()));
+  /** 验证凭证并读出名称头像。app_secret 只在这一跳经 stdin 交给 lark-cli,不落库、不回显 */
+  api.post('/lark/notify-bots/verify', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return nb(c, (s) => s.verify(String(body.appId ?? ''), typeof body.appSecret === 'string' ? body.appSecret : undefined), { local: true });
+  });
+  api.post('/lark/notify-bots/discard', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return nb(c, async (s) => (await s.discard(String(body.appId ?? '')), { ok: true }), { local: true });
+  });
+  api.post('/lark/notify-bots', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return nb(c, async (s) => ({ bot: await s.add(String(body.appId ?? '')) }), { local: true });
+  });
+  api.delete('/lark/notify-bots/:id', (c) => nb(c, async (s) => (await s.remove(c.req.param('id')), s.snapshot()), { local: true }));
+  api.post('/lark/notify-bots/:id/default', (c) => nb(c, (s) => (s.setDefault(c.req.param('id')), s.snapshot())));
+  api.post('/lark/notify-bots/:id/test', (c) => nb(c, (s) => s.test(c.req.param('id'))));
+  api.post('/lark/notify-bots/:id/bind', (c) => nb(c, (s) => s.startBind(c.req.param('id')), { local: true }));
+  api.get('/lark/notify-bots/:id/bind', (c) => nb(c, (s) => s.bindState(c.req.param('id'))));
 
   /** 系统监控最新快照(实时推送走 /ws/sysmon;这里给调试与首屏兜底,无缓存时现采一次) */
   api.get('/sysmon', async (c) => {
@@ -714,6 +747,10 @@ export function createApi(
   const liveDispatchIdOf = (sessionId: string | null) =>
     (sessionId ? findDispatchBySessionId(sessionId)?.id : undefined) ?? null;
 
+  /** 任务的飞书通知机器人:'none' / 'xuanji' / app_id;其它形状一律当未提供 */
+  const notifyBotOf = (v: unknown): string | undefined =>
+    typeof v === 'string' && /^(none|xuanji|cli_[A-Za-z0-9]+)$/.test(v) ? v : undefined;
+
   api.get('/schedules', async (c) =>
     c.json({ jobs: scheduler.list().map((j) => ({ ...j, liveDispatchId: liveDispatchIdOf(j.resultSessionId) })) }),
   );
@@ -733,6 +770,7 @@ export function createApi(
         maxBudgetUsd: num(body.maxBudgetUsd),
         runAt: num(body.runAt),
         cronExpr: typeof body.cronExpr === 'string' ? body.cronExpr : undefined,
+        notifyBot: notifyBotOf(body.notifyBot),
       });
       return c.json({ job }, 201);
     } catch (e) {
@@ -760,6 +798,7 @@ export function createApi(
       maxBudgetUsd: body.maxBudgetUsd !== undefined ? (num(body.maxBudgetUsd) ?? null) : undefined,
       runAt: body.runAt !== undefined ? (num(body.runAt) ?? null) : undefined,
       cronExpr: typeof body.cronExpr === 'string' ? body.cronExpr : undefined,
+      notifyBot: notifyBotOf(body.notifyBot),
     };
     try {
       const job = scheduler.update(c.req.param('id'), patch);

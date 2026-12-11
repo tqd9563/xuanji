@@ -13,6 +13,7 @@ import {
   query,
   tool,
   type EffortLevel,
+  type McpServerConfig,
   type PermissionResult,
   type PermissionUpdate,
   type Query,
@@ -151,6 +152,15 @@ export interface DispatchOpts {
   resume?: string;
   fork?: boolean;
   name?: string;
+  /**
+   * 进程内 MCP 服务(SDK MCP)的工厂。给工厂而不是实例:空闲退出后冷启动会重起子进程,
+   * 每次 query() 都要一份新的服务实例(同一实例不能接两次传输)。目前只有定时任务的 notify_user 用。
+   */
+  mcpServers?: () => Record<string, McpServerConfig>;
+  /** 免审批的工具名(追加给 SDK allowedTools) */
+  allowedTools?: string[];
+  /** 追加在 claude_code 预设系统提示之后的一段说明 */
+  appendSystemPrompt?: string;
 }
 
 /** sdk.mjs 0.3.258 实装但 sdk.d.ts 未声明的方法:只描述我们用到的形状 */
@@ -203,7 +213,7 @@ export class DispatchSession {
   readonly resumeFrom: string | null;
   private fork: boolean;
   /** 重起子进程要沿用的会话级参数(model 随 changeModel 更新) */
-  private queryOpts: Pick<DispatchOpts, 'model' | 'effort' | 'permissionMode'>;
+  private queryOpts: Pick<DispatchOpts, 'model' | 'effort' | 'permissionMode' | 'mcpServers' | 'allowedTools' | 'appendSystemPrompt'>;
   /**
    * 空闲自动退出:子进程已结束,但会话对象、卡片、回放缓冲都保留。
    * 下一条 send 以 --resume 冷启动接上;期间看板照旧按「空闲/验收中」展示,不进「已完成」。
@@ -260,7 +270,14 @@ export class DispatchSession {
     this.name = opts.name ?? '新会话';
     this.resumeFrom = opts.resume ?? null;
     this.fork = opts.fork ?? false;
-    this.queryOpts = { model: opts.model, effort: opts.effort, permissionMode: opts.permissionMode };
+    this.queryOpts = {
+      model: opts.model,
+      effort: opts.effort,
+      permissionMode: opts.permissionMode,
+      mcpServers: opts.mcpServers,
+      allowedTools: opts.allowedTools,
+      appendSystemPrompt: opts.appendSystemPrompt,
+    };
     if (delegateDeps) {
       this.delegation = new SessionDelegation(delegateDeps, {
         cwd: this.cwd,
@@ -309,7 +326,9 @@ export class DispatchSession {
          * (工具使用纪律、代码风格、commit 约束、拒绝边界)全部缺席,派发会话行为与终端不一致。
          * 预设约 6.5K token(实测总输入 25.1K → 31.7K),走提示缓存,多轮下成本可忽略。
          */
-        systemPrompt: { type: 'preset', preset: 'claude_code' },
+        systemPrompt: { type: 'preset', preset: 'claude_code', ...(opts.appendSystemPrompt ? { append: opts.appendSystemPrompt } : {}) },
+        // 免审批的注入工具(定时任务的 notify_user);不传时缺省,其它派发路径不受影响
+        ...(opts.allowedTools?.length ? { allowedTools: opts.allowedTools } : {}),
         // 与终端一致的 user 级 skills / MCP / CLAUDE.md(含项目级)
         settingSources: ['user', 'project', 'local'],
         /**
@@ -335,7 +354,14 @@ export class DispatchSession {
          * 委派工具(进程内 MCP):每次起子进程都新建一份,处理函数闭包住本会话。
          * 草稿与答复原文落在项目目录之外,加进可访问目录,Claude 读它们时不必逐次审批。
          */
-        mcpServers: this.delegation ? { xuanji: this.delegateServer(this.delegation) } : undefined,
+        mcpServers:
+          this.delegation || opts.mcpServers
+            ? {
+                // 调用方注入的进程内工具(定时任务的 notify_user,服务名 xuanji-notify)与委派工具并存,服务名不得相同
+                ...(opts.mcpServers ? opts.mcpServers() : {}),
+                ...(this.delegation ? { xuanji: this.delegateServer(this.delegation) } : {}),
+              }
+            : undefined,
         additionalDirectories: delegateDeps ? [delegateDeps.rootDir] : undefined,
         canUseTool: (toolName, input, { suggestions, title, toolUseID }) =>
           this.autoPermission(toolName, input, toolUseID) ?? this.onPermission(toolName, input, suggestions, title),

@@ -321,6 +321,8 @@ export interface ScheduledJob {
   /** resultSessionId 对应的派发会话仍在后端进程内时的 dispatchId(可 attach 接回);否则 null */
   liveDispatchId?: string | null;
   nextRunAt: number | null;
+  /** 飞书通知机器人 id('xuanji' 或 app_id)或 'none' */
+  notifyBot: string;
 }
 
 export interface ScheduledRun {
@@ -509,6 +511,34 @@ export interface LarkStatus {
   push: 'locked' | 'off';
   locked: boolean;
 }
+
+/** 通知机器人(设置 › 飞书 › 通知机器人):与后端 services/lark/notify-bots.ts 的 NotifyBotView 对应 */
+export interface NotifyBot {
+  id: string;
+  appId: string;
+  name: string;
+  avatar: string | null;
+  /** 飞书中控那个「璇玑」,不可移除 */
+  center: boolean;
+  managedProfile: boolean;
+  isDefault: boolean;
+  ready: boolean;
+  recipient?: { openId: string; source: 'center' | 'cli' | 'bind' };
+  binding?: { code: string; expiresAt: number };
+  bindError?: string;
+  testError?: string;
+}
+
+export interface NotifyBotsList {
+  bots: NotifyBot[];
+  defaultId: string;
+  /** 已移除机器人的名字(id → name) */
+  gone: Record<string, string>;
+}
+
+export type NotifyVerifyResult =
+  | { ok: true; appId: string; name: string; avatar: string | null; reused: boolean; profile: string }
+  | { ok: false; code: 'secret' | 'nobot' | 'dup' | 'empty' | 'needSecret' | 'other'; error: string };
 
 /** 全局终端行为(账户):与后端 services/prefs.ts 的 TerminalPrefs 对应;外观属本机,见 lib/terminal.ts */
 export interface TerminalPrefs {

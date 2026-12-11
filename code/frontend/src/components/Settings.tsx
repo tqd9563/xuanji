@@ -10,6 +10,7 @@ import type { LarkStatus, MonitorPrefs } from '@/api/types';
 import { DropUp } from '@/components/DropUp';
 import { confirmBox, toast } from '@/components/shared';
 import { Live2dFields } from '@/components/Live2dSettings';
+import { NotifyBotsGroup } from '@/components/LarkBots';
 import { DelegateFields } from '@/components/DelegateSettings';
 import { WallpaperFields } from '@/components/WallpaperSettings';
 import { type Live2dState } from '@/lib/live2d';
@@ -449,6 +450,7 @@ function LarkFields({
           发送测试卡片
         </button>
       </SettingsRow>
+      <NotifyBotsGroup hit={hit} visible={visible} searching={searching} />
     </>
   );
 }

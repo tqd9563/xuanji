@@ -23,6 +23,9 @@ import type {
   TermInfo,
   TermSessionInfo,
   LarkStatus,
+  NotifyBot,
+  NotifyBotsList,
+  NotifyVerifyResult,
   DelegationView,
   DelegateOverview,
   DelegateTestStep,
@@ -71,6 +74,16 @@ export const api = {
   larkBindCode: () => mutate<{ code: string; expiresAt: number }>('/api/lark/bind-code', 'POST', {}),
   larkUnbind: () => mutate<{ ok: boolean }>('/api/lark/owner', 'DELETE', {}),
   larkTest: () => mutate<{ ok: boolean; error?: string }>('/api/lark/test', 'POST', {}),
+  /* 通知机器人(设置 › 飞书 › 通知机器人;定时任务的飞书通知通道) */
+  notifyBots: () => get<NotifyBotsList>('/api/lark/notify-bots'),
+  notifyBotVerify: (appId: string, appSecret?: string) =>
+    mutate<NotifyVerifyResult>('/api/lark/notify-bots/verify', 'POST', { appId, appSecret }),
+  notifyBotDiscard: (appId: string) => mutate<{ ok: boolean }>('/api/lark/notify-bots/discard', 'POST', { appId }),
+  notifyBotAdd: (appId: string) => mutate<{ bot: NotifyBot }>('/api/lark/notify-bots', 'POST', { appId }),
+  notifyBotRemove: (id: string) => mutate<NotifyBotsList>(`/api/lark/notify-bots/${id}`, 'DELETE', {}),
+  notifyBotDefault: (id: string) => mutate<NotifyBotsList>(`/api/lark/notify-bots/${id}/default`, 'POST', {}),
+  notifyBotTest: (id: string) => mutate<{ ok: boolean; error?: string }>(`/api/lark/notify-bots/${id}/test`, 'POST', {}),
+  notifyBotBind: (id: string) => mutate<{ code: string; expiresAt: number }>(`/api/lark/notify-bots/${id}/bind`, 'POST', {}),
   termInfo: () => get<TermInfo>('/api/terminal/info'),
   termCreate: (body: { cwd?: string; cols?: number; rows?: number }) =>
     mutate<{ session: TermSessionInfo }>('/api/terminal/sessions', 'POST', body),
@@ -185,6 +198,7 @@ export const api = {
     maxBudgetUsd?: number;
     runAt?: number;
     cronExpr?: string;
+    notifyBot?: string;
   }) => mutate<{ job: ScheduledJob }>('/api/schedules', 'POST', input),
   updateSchedule: (
     id: string,
@@ -197,6 +211,7 @@ export const api = {
       maxBudgetUsd: number | null;
       runAt: number | null;
       cronExpr: string | null;
+      notifyBot: string;
     }>,
   ) => mutate<{ job: ScheduledJob }>(`/api/schedules/${id}`, 'PATCH', patch),
   deleteSchedule: (id: string) => mutate<{ ok: boolean }>(`/api/schedules/${id}`, 'DELETE', {}),

@@ -170,6 +170,7 @@ export const scheduledJobsTable = sqliteTable('scheduled_jobs', {
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
   nextRunAt: integer('next_run_at'),
+  notifyBot: text('notify_bot').notNull().default('none'),
 });
 
 /** 定时任务运行历史(自有数据,M3):每次触发一行,周期任务逐期累积 */
@@ -434,6 +435,8 @@ export class Storage {
       'ALTER TABLE dispatches ADD COLUMN last_state TEXT',
       'ALTER TABLE dispatches ADD COLUMN last_output_at INTEGER',
       'ALTER TABLE dispatches ADD COLUMN activity TEXT',
+      // 飞书通知机器人(2026-12):存量任务一律 'none',不改变既有行为
+      "ALTER TABLE scheduled_jobs ADD COLUMN notify_bot TEXT NOT NULL DEFAULT 'none'",
       'ALTER TABLE delegations ADD COLUMN tool_use_id TEXT',
     ]) {
       try {
@@ -932,7 +935,7 @@ export class Storage {
 
   // ---------- 定时任务(M3) ----------
 
-  createScheduledJob(job: Omit<ScheduledJob, 'createdAt' | 'updatedAt'>) {
+  createScheduledJob(job: Omit<ScheduledJob, 'createdAt' | 'updatedAt' | 'notifyBot'> & { notifyBot?: string }) {
     const now = Date.now();
     this.orm
       .insert(scheduledJobsTable)

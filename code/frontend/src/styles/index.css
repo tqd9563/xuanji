@@ -1877,6 +1877,89 @@ body.wall-glass .modal.stg-modal { background: var(--surface-opaque); }
 .lark-code { font-family: var(--mono); font-size: 0.9375rem; letter-spacing: 0.12em; color: var(--jade); background: var(--code-tint); padding: 2px 8px; border-radius: 4px; }
 .stg-lab small code { font-family: var(--mono); font-size: 0.6875rem; background: var(--code-tint); padding: 0 4px; border-radius: 3px; }
 .stg-ctl .stg-val { width: 40px; text-align: right; font-family: var(--mono); font-size: 0.6875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* ================= 飞书通知机器人 —— 设置 › 飞书「通知机器人」组 + 定时任务「飞书通知」下拉,前缀 lb-(照抄获批原型 wiki/design/prototype-lark-bots.html) ================= */
+
+/* 头像:底下垫名字首字,图片盖在上面;图片加载失败时 onerror 移除 <img>,首字露出来兜底 */
+.lb-ava {
+  position: relative; flex: none; display: inline-grid; place-items: center;
+  width: 32px; height: 32px; border-radius: 50%; overflow: hidden;
+  background: var(--code-tint); color: var(--ink);
+  font-size: 0.8125rem; font-weight: 600; line-height: 1; font-style: normal;
+}
+.lb-ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lb-ava.sm { width: 18px; height: 18px; font-size: 0.625rem; }
+.lb-ava.xs { width: 15px; height: 15px; font-size: 0.5625rem; vertical-align: -3px; margin-right: 5px; }
+.lb-ava.lg { width: 40px; height: 40px; font-size: 0.9375rem; }
+/* 「不通过飞书通知」:空心圆占位,与头像同尺寸保持列对齐 */
+.lb-ava.none { background: none; border: 1px dashed var(--line); }
+
+/* 机器人行:沿用 .stg-row 的行高与分隔线,只在左侧多一枚头像 */
+.lb-bot { gap: 12px; }
+.lb-bot .stg-lab small .lb-st { vertical-align: -1px; }
+.lb-dotsep { margin: 0 6px; }
+.lb-def {
+  display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 99px; vertical-align: 1px;
+  font-size: 0.625rem; font-weight: 600; font-style: normal; line-height: 1.5;
+  color: var(--jade); background: var(--tint-jade);
+}
+/* 接收人状态:圆点 + 文案,永不 color-alone */
+.lb-st { display: inline-flex; align-items: center; gap: 5px; font-style: normal; color: var(--muted); white-space: nowrap; }
+.lb-st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--jade); flex: none; }
+.lb-st[data-s="unbound"] { color: var(--amber); }
+.lb-st[data-s="unbound"]::before { background: var(--amber); }
+.lb-st[data-s="binding"] { color: var(--amber); }
+.lb-st[data-s="binding"]::before { background: var(--amber); animation: lark-pulse 1.2s var(--ease) infinite; }
+@media (prefers-reduced-motion: reduce) { .lb-st[data-s="binding"]::before { animation: none; } }
+.lb-src, .lb-fail, .lb-dotsep { font-style: normal; }
+.lb-appid { margin-left: 8px; font-family: var(--mono); font-size: 0.6875rem; color: var(--faint); }
+.lb-fail { display: block; color: var(--red); }
+.lb-bot.lb-flash { animation: lb-flash 1.4s var(--ease) 1; }
+@keyframes lb-flash { from { background: var(--tint-jade); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .lb-bot.lb-flash { animation: none; } }
+
+/* 分组说明:一句话交代「通道由璇玑给,发不发由任务定」,只出现在本组顶部 */
+.lb-intro { font-size: 0.75rem; color: var(--muted); line-height: 1.6; margin: 2px 0 4px; max-width: 68ch; text-wrap: pretty; }
+
+/* 添加表单:就地展开在「添加机器人」行下方,不叠第二层模态 */
+.lb-add { margin: 2px 0 10px; padding: 14px 16px 16px; border: 1px solid var(--line-soft); border-radius: var(--r-m); background: var(--surface-2); }
+.lb-add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.lb-add .mfield { margin-bottom: 0; }
+.lb-add .input { width: 100%; padding: 6px 10px; font-size: 0.75rem; }
+.lb-add .input.mono { font-family: var(--mono); }
+.lb-add .input[aria-invalid="true"] { border-color: var(--red); }
+.lb-note { font-size: 0.6875rem; color: var(--faint); line-height: 1.6; margin-top: 10px; max-width: 72ch; }
+.lb-note code { font-family: var(--mono); font-size: 0.6875rem; background: var(--code-tint); padding: 0 4px; border-radius: 3px; color: var(--muted); }
+.lb-add-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.lb-add-foot .lb-busy { display: inline-flex; align-items: center; gap: 7px; font-size: 0.75rem; color: var(--muted); }
+.lb-add-foot .lb-busy::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); animation: lark-pulse 1.2s var(--ease) infinite; }
+@media (prefers-reduced-motion: reduce) { .lb-add-foot .lb-busy::before { animation: none; } }
+.lb-err { display: flex; gap: 8px; align-items: baseline; margin-top: 12px; padding: 8px 12px; border-radius: var(--r-s); font-size: 0.75rem; line-height: 1.55; color: var(--red); background: var(--tint-red); }
+.lb-found { display: flex; align-items: center; gap: 12px; }
+.lb-found-name { font-size: 0.875rem; color: var(--ink); font-weight: 600; }
+.lb-found-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.6875rem; color: var(--faint); margin-top: 3px; }
+.lb-found-meta code { font-family: var(--mono); background: var(--code-tint); padding: 0 4px; border-radius: 3px; color: var(--muted); }
+.lb-ok { color: var(--jade); }
+
+/* 定时任务弹窗里的「飞书通知」下拉:触发钮与选项都带头像;宽度对齐上方两栏的左栏 */
+.lb-notify .dd { width: calc(50% - 6px); }
+.lb-dd .dd-btn, .lb-dd .dd-item { font-family: var(--sans); }
+.lb-dd .dd-val, .lb-dd .dd-item-label { display: inline-flex; align-items: center; gap: 8px; }
+.lb-dd .dd-btn .lb-gone { color: var(--amber); }
+.lb-dd .dd-item[aria-disabled="true"] { color: var(--faint); cursor: not-allowed; }
+.lb-dd .dd-item[aria-disabled="true"]:hover { background: none; }
+.lb-sub { font-size: 0.6875rem; color: var(--faint); font-weight: 400; }
+.lb-dd-sep { height: 1px; margin: 4px 6px; background: var(--line-soft); }
+.lb-dd-foot { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: var(--r-s); font-size: 0.6875rem; color: var(--faint); }
+.lb-dd-foot:hover { background: var(--hover); color: var(--ink); }
+.lb-notify .notice-amber { margin: 8px 0 0; }
+/* 本字段在弹窗最底部,向下弹会被 .modal 的滚动裁掉,故向上弹(≤430px 走全站的底部 sheet,不覆盖) */
+@media (min-width: 431px) { .lb-notify .dd.down .dd-menu { top: auto; bottom: calc(100% + 6px); } }
+@media (max-width: 720px) {
+  .lb-add-grid { grid-template-columns: 1fr; }
+  .lb-notify .dd { width: 100%; }
+}
+
+
 /* 存储范围标记:本机 = 只在这台浏览器;账户 = 落后端 meta 表,手机端同步 */
 .stg-scope { flex: none; width: 34px; text-align: center; font-family: var(--mono); font-size: 0.625rem; color: var(--faint); border: 1px solid var(--line-soft); border-radius: 3px; padding: 1px 0; }
 .stg-scope[data-scope="acct"] { color: var(--jade); border-color: color-mix(in oklab, var(--jade) 40%, transparent); }
