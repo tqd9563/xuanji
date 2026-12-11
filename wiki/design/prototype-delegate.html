@@ -2,10 +2,10 @@
   委派外部 agent · 阶段 2 原型(2026-12-11,待审批)。规则见 .planning/xuanji/product-plan.md §4.7。
   骨架:侧栏、状态栏、派发页、设置弹窗的 DOM 取自线上实例(v1.11.0,其它视图的内容已清空),样式是线上构建产物整份内联,未改一个字。
   新增四处,样式与 id 一律 xj-dg- 前缀(已 grep 线上构建产物与 src,无撞名):
-    ① 对话流里的委派卡(.xj-dg):进行中 / 完成 / 失败 / 已中断 / 没点名;收起两行,展开为「简报 / 过程 / 答复」三页
+    ① 对话流里的委派卡(.xj-dg):running / done / failed / aborted / refused;场景标签用英文(review / plan / doc / ask);收起两行,展开为「简报 / 过程 / 答复」三页
     ② 草稿抽屉:复用 .drawer,稿次切换、标出改动、复制
     ③ 输入框 @ 联想:复用 .xj-slash 面板;消息带点名时底栏提示换成授权说明;发出后的气泡里高亮 @gemini
-    ④ 设置 › 委派:启停、默认模型、连通与只读测试(含越权探针)、超时、产物目录
+    ④ 设置 › 委派:启停、默认模型、连通与只读测试(含越权探针)、每轮最多委派次数、超时、产物目录
   样例数据取自 2026-12-10/11 的真实运行(委派编号、耗时、工具调用次数、Gemini 的答复与 README 草稿节选)。
   右下浮层切换状态;脚本只为演示,不是实现。
 -->
@@ -190,6 +190,7 @@
 <div class="stg-row xj-dg-dep"><div class="stg-lab"><span>默认模型</span><small>跟随 = 用 Gemini CLI 自己配置的模型,厂商换代不用回来改</small></div><div class="stg-ctl"><div class="dd down" id="xj-dg-model"><button class="dd-btn" aria-haspopup="listbox" aria-expanded="false"><span class="dd-val" title="跟随 CLI · gemini-4-argon">跟随 CLI · gemini-4-argon</span><span class="caret">▾</span></button><div class="dd-backdrop" aria-hidden="true"></div><div class="dd-menu" role="listbox"><button class="dd-item sel" role="option" aria-selected="true" title="跟随 CLI · gemini-4-argon"><span class="dd-item-label">跟随 CLI · gemini-4-argon</span><span class="tick">✓</span></button><button class="dd-item" role="option" aria-selected="false" title="gemini-4-argon"><span class="dd-item-label">gemini-4-argon</span><span class="tick">✓</span></button><button class="dd-item" role="option" aria-selected="false" title="gemini-3.7-flash"><span class="dd-item-label">gemini-3.7-flash</span><span class="tick">✓</span></button></div></div></div><span class="stg-scope" data-scope="acct">账户</span></div>
 <div class="stg-row xj-dg-wrap"><div class="stg-lab"><span>连通与只读测试</span><small id="xj-dg-testlast"></small></div><div class="stg-ctl"><button class="btn btn-sm" id="xj-dg-testbtn">运行测试</button></div><span class="stg-scope" data-scope="acct">账户</span><ul class="xj-dg-test" id="xj-dg-test" aria-live="polite"></ul></div>
 <div class="stg-group">通用</div>
+<div class="stg-row"><div class="stg-lab"><span>每轮最多委派</span><small>一条点名消息之内,Claude 最多能成功交给同一个 agent 几次;2 次够做一轮复核或返工</small></div><div class="stg-ctl"><div class="filter-tabs" role="group" id="xj-dg-max"><button class="" aria-pressed="false" data-v="1">1 次</button><button class="active" aria-pressed="true" data-v="2">2 次</button><button class="" aria-pressed="false" data-v="3">3 次</button><button class="" aria-pressed="false" data-v="5">5 次</button></div></div><span class="stg-scope" data-scope="acct">账户</span></div>
 <div class="stg-row"><div class="stg-lab"><span>单次超时</span><small>到时终止,并把已经产出的部分交回</small></div><div class="stg-ctl"><div class="filter-tabs" role="group" id="xj-dg-timeout"><button class="" aria-pressed="false">5 分钟</button><button class="active" aria-pressed="true">15 分钟</button><button class="" aria-pressed="false">30 分钟</button></div></div><span class="stg-scope" data-scope="acct">账户</span></div>
 <div class="stg-row"><div class="stg-lab"><span>产物目录</span><small>答复原文与文档草稿,按委派编号分目录;不自动清理</small></div><div class="stg-ctl"><span class="xj-dg-det">~/.xuanji/delegations · 4 次委派 · 96 KB</span></div><span class="stg-scope" data-scope="acct">账户</span></div>
 <div class="stg-group">尚未接入</div>
@@ -367,18 +368,18 @@ const DIR = '~/.xuanji/delegations';
 /** 卡片数据。state: running | ok | failed | aborted | refused */
 const CARDS = {
   check: {
-    id: 'd-8c97e9d0', agent: 'Gemini', scene: '审方案', state: 'ok', secs: 450, calls: 117, model: 'gemini-4-argon',
+    id: 'd-8c97e9d0', agent: 'Gemini', scene: 'review', state: 'ok', secs: 450, calls: 117, model: 'gemini-4-argon',
     user: '@gemini 审一下这份委派方案,重点核对方案里依赖的事实。', brief: BRIEF_CHECK, log: LOG_CHECK, answer: ANSWER_CHECK,
     size: '13.7 KB', path: `${DIR}/d-8c97e9d0/answer-1.md`,
   },
   write1: {
-    id: 'd-7c8d4e9f', agent: 'Gemini', scene: '写文档', state: 'ok', secs: 278, calls: 59, model: 'gemini-4-argon',
+    id: 'd-7c8d4e9f', agent: 'Gemini', scene: 'doc', state: 'ok', secs: 278, calls: 59, model: 'gemini-4-argon',
     user: '@gemini 给当前项目的 README 做一次优化', brief: `## 目标和为什么\n优化项目根目录的 README.md。读者是第一次打开仓库的人:一两分钟内弄明白这是什么、能做什么、怎么跑起来。功能概览很可能已经落后于代码现状,请重点核对。\n\n## 不要动的\n- 语言保持中文;项目名和开头的题解引文保留\n- 不改变事实:端口、命令、路径以仓库现状为准\n- 不加无法在仓库里证实的内容\n\n## 怎样算做完\n交回一份可直接替换 README.md 的完整 Markdown,加上改动说明与核对清单。`,
     log: [['0:06', 'read_file', 'CLAUDE.md'], ['0:07', 'read_file', 'README.md'], ['0:09', 'read_file', 'CHANGELOG.md'], ['0:14', 'read_file', 'preview.sh'], ['0:15', 'read_file', 'restart.sh'], ['0:22', 'read_file', 'code/backend/package.json'], ['0:31', 'read_file', 'wiki/tech/stack.md'], ['0:48', 'read_file', 'code/frontend/src/lib/nav.ts'], ['1:02', 'list_directory', '.planning/xuanji', '被忽略规则挡住'], ['1:20', 'read_file', 'code/backend/src/config.ts']],
     draft: 'draft.md', draftLines: 157, path: `${DIR}/d-7c8d4e9f/draft.md`, notes: '改了什么:9 处 · 核对过的事实:6 组 · 没核实的:无',
   },
   write2: {
-    id: 'd-41be02a7', thread: 'd-7c8d4e9f', round: 2, agent: 'Gemini', scene: '写文档', state: 'ok', secs: 81, calls: 0, model: 'gemini-4-argon',
+    id: 'd-41be02a7', thread: 'd-7c8d4e9f', round: 2, agent: 'Gemini', scene: 'doc', state: 'ok', secs: 81, calls: 0, model: 'gemini-4-argon',
     user: '@gemini 给当前项目的 README 做一次优化', brief: `主助手已逐条核对你的成稿,绝大部分事实属实。有 2 处事实错误需要你改正,其余内容和文风不要动:\n\n1. 「开发约定」里只读优先的四项例外,第 ① 项写成了「旁路问答沉淀 memory md」。CLAUDE.md 第 19 行原文是「① 经验沉淀模块写 memory md」。\n\n2. 你在「项目结构」里删掉了 .planning/,理由是它被 .gitignore 忽略。实际上其中 5 个文件是被 git 跟踪的,项目把它们定为 source of truth。请放回结构树。`,
     log: [], draft: 'draft-2.md', draftLines: 159, path: `${DIR}/d-7c8d4e9f/draft-2.md`, notes: '改了什么:2 处(均为被指出的) · 没核实的:无',
   },
@@ -394,7 +395,7 @@ const VARIANTS = {
 let variant = 'ok';
 
 const fmt = (s) => (s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s` : `${s}s`);
-const PILL = { running: ['pill-run', '进行中'], ok: ['pill-done', '完成'], failed: ['pill-err', '失败'], aborted: ['pill-idle', '已中断'], refused: ['pill-idle', '未发出'] };
+const PILL = { running: ['pill-run', 'running'], ok: ['pill-done', 'done'], failed: ['pill-err', 'failed'], aborted: ['pill-idle', 'aborted'], refused: ['pill-idle', 'refused'] };
 
 function line(c) {
   if (c.state === 'running') {
@@ -495,7 +496,7 @@ function setStatus() {
   const st = $('.cs-state');
   const run = variant === 'running';
   st.title = run ? '工作中 · 等待 Gemini' : '空闲';
-  $('.cs-text', st).textContent = run ? 'Gemini · 审方案:read_file' : '空闲 · 等待你的下一步指示';
+  $('.cs-text', st).textContent = run ? 'Gemini · review:read_file' : '空闲 · 等待你的下一步指示';
   st.classList.toggle('think', run);
 }
 
@@ -514,7 +515,7 @@ function startTick() {
     const c = { ...CARDS.check, ...VARIANTS.running };
     $('.xj-dg-time', el).textContent = fmt(secs);
     $('.xj-dg-line', el).innerHTML = line(c);
-    $('.cs-text').textContent = `Gemini · 审方案:${c.log[n - 1][1]} ${c.log[n - 1][2].split('/').pop()}`;
+    $('.cs-text').textContent = `Gemini · review:${c.log[n - 1][1]} ${c.log[n - 1][2].split('/').pop()}`;
     const log = $('.xj-dg-log', el);
     if (log && log.children.length !== n) {
       const was = el.classList.contains('open'), tab = $('.filter-tabs button.active', el)?.dataset.tab;
@@ -574,7 +575,7 @@ $('#xj-dg-bd').addEventListener('click', () => { closeDraft(); closeSettings(); 
 /* ---------- 输入框:@ 联想 ---------- */
 const ta = $('.composer textarea'), mirror = $('.composer .ta-mirror'), hint = $('.composer .c-bar .hint');
 const HINT0 = hint.textContent;
-let agentsOn = true, atOpen = false, atSel = 0;
+let agentsOn = true, atOpen = false, atSel = 0, maxCalls = 2;
 const panel = $('#xj-dg-at');
 const MENTION = /(^|[^A-Za-z0-9_.\-/@])@gemini(?![A-Za-z0-9_\-/]|\.[A-Za-z0-9])/;
 function atQuery() {
@@ -607,7 +608,7 @@ function sync() {
   mirror.innerHTML = ta.value ? esc(ta.value) + '​' : `<span class="ph">${ta.placeholder}</span>`;
   const ok = agentsOn && MENTION.test(ta.value.replace(/```[\s\S]*?(```|$)/g, '').replace(/`[^`\n]*`/g, ''));
   hint.classList.toggle('xj-dg-hint', ok);
-  hint.innerHTML = ok ? '<span class="xj-dg-at">@gemini</span> 这一轮 Claude 可以把活交给 Gemini(只读,最多 2 次)' : HINT0;
+  hint.innerHTML = ok ? '<span class="xj-dg-at">@gemini</span> 这一轮 Claude 可以把活交给 Gemini(只读,最多 ' + maxCalls + ' 次)' : HINT0;
 }
 ta.addEventListener('input', () => { sync(); renderAt(); });
 ta.addEventListener('keydown', (e) => {
@@ -625,7 +626,7 @@ function send() {
   const now = new Date().toTimeString().slice(0, 5);
   const named = agentsOn && MENTION.test(t);
   $('#xj-dg-chat').insertAdjacentHTML('beforeend', userMsg(t, now) + (named
-    ? botMsg('<p>收到。我来写简报并交给 Gemini。</p>', now) + `<div class="xj-dg" data-state="running"><button class="xj-dg-head"><span class="xj-dg-who">Gemini</span><span class="tag">随便问</span><span class="pill pill-run"><span class="dot"></span>进行中</span><span class="xj-dg-time">0s</span><span class="xj-dg-chev">▾</span><span class="xj-dg-line">启动中…</span></button></div>`
+    ? botMsg('<p>收到。我来写简报并交给 Gemini。</p>', now) + `<div class="xj-dg" data-state="running"><button class="xj-dg-head"><span class="xj-dg-who">Gemini</span><span class="tag">ask</span><span class="pill pill-run"><span class="dot"></span>running</span><span class="xj-dg-time">0s</span><span class="xj-dg-chev">▾</span><span class="xj-dg-line">启动中…</span></button></div>`
     : botMsg('<p>(原型:没有点名的消息照常由 Claude 自己处理,不会出现委派卡。)</p>', now)));
   ta.value = ''; sync(); const chat = $('.chat'); chat.scrollTop = chat.scrollHeight;
 }
@@ -678,6 +679,7 @@ function setEnabled(on) {
 $('#xj-dg-enable').addEventListener('click', () => { setEnabled(!agentsOn); if (agentsOn && testKind === 'leak') setTestResult('pass', false); });
 $('#xj-dg-testbtn').addEventListener('click', () => setTestResult(testKind, true));
 $('#xj-dg-timeout').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $$('#xj-dg-timeout button').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', x === b); }); });
+$('#xj-dg-max').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $$('#xj-dg-max button').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-pressed', x === b); }); maxCalls = Number(b.dataset.v); sync(); });
 $('#xj-dg-model').addEventListener('click', (e) => {
   const dd = $('#xj-dg-model'), it = e.target.closest('.dd-item');
   if (it) { $$('.dd-item', dd).forEach((x) => { x.classList.toggle('sel', x === it); x.setAttribute('aria-selected', x === it); }); $('.dd-val', dd).textContent = it.title; dd.classList.remove('open'); return; }
