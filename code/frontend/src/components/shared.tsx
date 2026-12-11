@@ -3,6 +3,8 @@ import Markdown, { type Components, type Options as MarkdownOptions } from 'reac
 import remarkGfm from 'remark-gfm';
 import { api } from '@/api/client';
 import { cn, fullTime, msgClock, prCardText, projBg, projColor } from '@/lib/utils';
+import { splitMentions } from '@/lib/delegate';
+import { knownAgentIds } from '@/lib/delegate-agents';
 import type { SessionState } from '@/api/types';
 import { fenceBody, parse } from '@/lib/composer-code';
 import { scheduleIdle } from '@/lib/replay-mount';
@@ -221,6 +223,7 @@ function remarkTrimAutolink() {
  */
 export const UserText = memo(function UserText({ text }: { text: string }) {
   const blocks = parse(text);
+  const agentIds = knownAgentIds();
   return (
     <>
       {blocks.map((b, i) => {
@@ -241,7 +244,18 @@ export const UserText = memo(function UserText({ text }: { text: string }) {
               sg.cls === 'tk-inline' ? (
                 <code key={j}>{sg.text.slice(1, -1)}</code>
               ) : (
-                <Fragment key={j}>{sg.text}</Fragment>
+                // 普通文字里的点名(@gemini)高亮;代码片段不走这里,所以代码里的 @ 不会被误标
+                <Fragment key={j}>
+                  {splitMentions(sg.text, agentIds).map((p, k) =>
+                    p.mention ? (
+                      <span key={k} className="xj-dg-at">
+                        {p.text}
+                      </span>
+                    ) : (
+                      p.text
+                    ),
+                  )}
+                </Fragment>
               ),
             )}
           </Fragment>

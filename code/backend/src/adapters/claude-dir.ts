@@ -263,6 +263,7 @@ export async function parseReplay(jsonlPath: string, sessionId: string): Promise
           } else if (block?.type === 'tool_use') {
             events.push({
               kind: 'tool',
+              id: typeof block.id === 'string' ? block.id : undefined,
               name: String(block.name ?? 'unknown'),
               input: compactInput(block.input),
             });

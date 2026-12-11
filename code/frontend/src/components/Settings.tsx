@@ -10,6 +10,7 @@ import type { LarkStatus, MonitorPrefs } from '@/api/types';
 import { DropUp } from '@/components/DropUp';
 import { confirmBox, toast } from '@/components/shared';
 import { Live2dFields } from '@/components/Live2dSettings';
+import { DelegateFields } from '@/components/DelegateSettings';
 import { WallpaperFields } from '@/components/WallpaperSettings';
 import { type Live2dState } from '@/lib/live2d';
 import {
@@ -53,7 +54,7 @@ import {
   type CursorStyle,
 } from '@/lib/terminal';
 
-type SecId = 'dispatch' | 'look' | 'keys' | 'notify' | 'lark' | 'monitor' | 'term' | 'adv';
+type SecId = 'dispatch' | 'look' | 'keys' | 'notify' | 'lark' | 'delegate' | 'monitor' | 'term' | 'adv';
 
 /**
  * 这四个组件必须定义在 Settings 之外。
@@ -94,11 +95,11 @@ export function SettingsRow({ label, desc, scope, children, off, extra, hit }: R
 }
 
 /** 分组小标题。搜索态下所有分区摊平,分组标题失去意义,故隐去 */
-function SettingsGroup({ children, show }: { children: string; show: boolean }) {
+export function SettingsGroup({ children, show }: { children: string; show: boolean }) {
   return show ? <div className="stg-group">{children}</div> : null;
 }
 
-function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+export function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
     <span
       className={cn('switch', on && 'on')}
@@ -116,7 +117,7 @@ function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   );
 }
 
-function Tabs<T extends string | number>({
+export function Tabs<T extends string | number>({
   value,
   options,
   onChange,
@@ -176,6 +177,13 @@ const SECTIONS: { id: SecId; label: string; icon: string; title: string; desc: s
     icon: 'M7 2.5h10v19H7zM10.5 18.5h3',
     title: '飞书',
     desc: 'Mac 锁屏时,把需要你处理的事推到飞书单聊;从飞书发起的会话始终推送',
+  },
+  {
+    id: 'delegate',
+    label: '委派',
+    icon: 'M4 4h7v6H4zM13 14h7v6h-7zM7.5 10v3a4 4 0 0 0 4 4H13',
+    title: '委派',
+    desc: '消息里点名(如 @gemini)时,Claude 可把只读的活交给外部 agent,并核实它交回的结果',
   },
   {
     id: 'monitor',
@@ -750,6 +758,10 @@ export function Settings({
     } else if (id === 'lark') {
       // 只复位推送时机;启用与白名单是「接没接上」的事实,不是偏好
       await patchAccount({ lark: { ...getAccount().lark, push: DEFAULT_ACCOUNT.lark.push } });
+    } else if (id === 'delegate') {
+      // 只复位偏好(次数、超时、模型);启停是「让不让用」的决定,测试结论是事实,都不动
+      const cur = getAccount().delegate;
+      await patchAccount({ delegate: { ...DEFAULT_ACCOUNT.delegate, gemini: { ...DEFAULT_ACCOUNT.delegate.gemini, enabled: cur.gemini.enabled } } });
     } else if (id === 'term') {
       setLook({ ...LOOK_DEFAULTS, height: getTerm().look.height });
       void clearTermImage();
@@ -1095,6 +1107,11 @@ export function Settings({
             setSec('notify');
           }}
         />
+      </section>
+
+      <section className="stg-sec" hidden={!secShown('delegate')}>
+        {!searching && <SecHead id="delegate" />}
+        <DelegateFields hit={hit} visible={secShown('delegate')} searching={searching} portalTo={bodyRef} />
       </section>
 
       <section className="stg-sec" hidden={!secShown('monitor')}>
