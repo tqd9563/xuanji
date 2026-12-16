@@ -462,8 +462,11 @@ export function Drawer({
   meta,
   foot,
   bodyRef,
+  className,
   children,
 }: {
+  /** 追加到 aside.drawer 上的类名(各页抽屉的局部样式钩子) */
+  className?: string;
   open: boolean;
   onClose: () => void;
   title: ReactNode;
@@ -489,7 +492,7 @@ export function Drawer({
   return (
     <>
       <div className={cn('backdrop', open && 'show')} onClick={onClose} />
-      <aside className={cn('drawer', open && 'show')} role="dialog" aria-modal="true">
+      <aside className={cn('drawer', className, open && 'show')} role="dialog" aria-modal="true">
         {open && (
           <>
             <div className="drawer-head">

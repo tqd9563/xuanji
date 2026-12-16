@@ -133,6 +133,24 @@ describe('SchedulerService.fire 生命周期', () => {
     sched.shutdown();
   });
 
+  it('周期任务每期结束后重算 nextRunAt(回归:nextRunAt 曾停在第一期,界面一直显示「即将执行」)', async () => {
+    const storage = tmpStorage();
+    const sched = new SchedulerService(storage);
+    const job = sched.create({ kind: 'cron', name: 'nx', prompt: 'p', cwd: '/tmp', permissionMode: 'default', cronExpr: '0 9 * * *' });
+    // 模拟库里残留一个过期的 nextRunAt
+    storage.updateScheduledJob(job.id, { nextRunAt: 1 });
+    sched.runNow(job.id);
+    await flush();
+    sessions[0]!.emit({ ev: 'result', costUsd: 0.1, durationMs: 100 });
+    expect(sched.get(job.id)!.nextRunAt).toBeGreaterThan(Date.now());
+    storage.updateScheduledJob(job.id, { nextRunAt: 1 });
+    sched.runNow(job.id);
+    await flush();
+    sessions[1]!.emit({ ev: 'error', message: 'e' });
+    expect(sched.get(job.id)!.nextRunAt).toBeGreaterThan(Date.now());
+    sched.shutdown();
+  });
+
   it('周期任务成功后清零失败计数并回到 pending', async () => {
     const sched = new SchedulerService(tmpStorage());
     const job = sched.create({ kind: 'cron', name: 't5', prompt: 'p', cwd: '/tmp', permissionMode: 'default', cronExpr: '0 9 * * *' });
@@ -179,12 +197,29 @@ describe('SchedulerService 状态机', () => {
     expect(sched.get(cronJob.id)!.status).toBe('pending');
 
     const onceJob = sched.create({ kind: 'once', name: 'o1', prompt: 'p', cwd: '/tmp', permissionMode: 'default', runAt: Date.now() + 3_600_000 });
-    expect(sched.pause(onceJob.id)).toBe(false); // 一次性任务不可暂停
+    // 一次性任务未执行前可关(开关拨到关),执行时间之前还能再打开
+    expect(sched.pause(onceJob.id)).toBe(true);
+    expect(sched.get(onceJob.id)!.status).toBe('paused');
+    expect(sched.resume(onceJob.id)).toBe(true);
+    expect(sched.get(onceJob.id)!.status).toBe('pending');
     expect(sched.cancel(onceJob.id)).toBe(true);
+    // 已结束的一次性任务不能再关
+    expect(sched.pause(onceJob.id)).toBe(false);
     expect(sched.get(onceJob.id)!.status).toBe('canceled');
 
     sched.remove(onceJob.id);
     expect(sched.get(onceJob.id)).toBeNull();
+    sched.shutdown();
+  });
+
+  it('熔断的任务编辑后保持关闭,只有开关(resume)能打开', () => {
+    const storage = tmpStorage();
+    const sched = new SchedulerService(storage);
+    const job = sched.create({ kind: 'cron', name: 'f', prompt: 'p', cwd: '/tmp', permissionMode: 'default', cronExpr: '0 9 * * *' });
+    storage.updateScheduledJob(job.id, { status: 'fused', consecutiveFailures: 3 });
+    expect(sched.update(job.id, { prompt: 'fixed' }).status).toBe('fused');
+    expect(sched.resume(job.id)).toBe(true);
+    expect(sched.get(job.id)!.status).toBe('pending');
     sched.shutdown();
   });
 

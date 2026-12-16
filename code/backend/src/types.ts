@@ -453,6 +453,37 @@ export interface ScheduledJob {
   notifyBot: string;
 }
 
+/** 本机 launchd 任务(~/Library/LaunchAgents 里范围内的 LaunchAgent),铁律 2 例外⑤ */
+export interface LaunchdJob {
+  label: string;
+  /** label 去掉 com.lilith(games). 前缀的短名 */
+  name: string;
+  /** 只在璇玑显示的别名(存璇玑库,不写 plist) */
+  alias: string | null;
+  /** daemon = KeepAlive 常驻;cron = 其余(日历触发 / 间隔 / 按需) */
+  kind: 'cron' | 'daemon';
+  /** StartCalendarInterval 能无损还原成 cron 时给出,否则 null(界面只读) */
+  cron: string | null;
+  /** cron 为 null 时的人话说明,如「每 300 秒」「时间组合无法用 cron 表示」 */
+  scheduleText: string | null;
+  /** 已加载且未被禁用 = 开 */
+  on: boolean;
+  loaded: boolean;
+  running: boolean;
+  pid: number | null;
+  /** 自本次加载以来的运行次数;未加载为 null */
+  runs: number | null;
+  lastExit: number | null;
+  lastSignal: string | null;
+  nextRunAt: number | null;
+  /** ProgramArguments 以空格拼接,只读展示 */
+  program: string;
+  cwd: string | null;
+  plistPath: string;
+  outPath: string | null;
+  errPath: string | null;
+}
+
 export interface ScheduledRun {
   id: number;
   jobId: string;

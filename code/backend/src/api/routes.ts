@@ -31,6 +31,7 @@ import { weeklyReview } from '../services/weekly-review.js';
 import { startWeeklyDraft } from '../services/weekly-draft.js';
 import { liveEnvironments, resolveRunbook, resolveSessionCleanup, runRequest } from '../services/runbook.js';
 import type { SchedulerService, UpdateJobInput } from '../services/scheduler.js';
+import { previewCron, type LaunchdService } from '../services/launchd.js';
 import type { RunbookItem, RunbookTemplate, SessionState, WorklogCard } from '../types.js';
 import type { Storage } from '../storage/db.js';
 import type { SysmonSampler } from '../services/sysmon/sampler.js';
@@ -55,6 +56,7 @@ export function createApi(
   terminals?: TerminalManager,
   lark?: LarkBridge,
   notifyBots?: NotifyBotService,
+  launchd?: LaunchdService,
 ) {
   const api = new Hono();
 
@@ -844,7 +846,7 @@ export function createApi(
   });
 
   api.post('/schedules/:id/pause', async (c) => {
-    if (!scheduler.pause(c.req.param('id'))) return c.json({ error: '仅周期任务可暂停,或任务不存在' }, 400);
+    if (!scheduler.pause(c.req.param('id'))) return c.json({ error: '任务不存在,或一次性任务已结束' }, 400);
     return c.json({ ok: true });
   });
 
@@ -857,6 +859,65 @@ export function createApi(
   api.post('/schedules/:id/cancel', async (c) => {
     if (!scheduler.cancel(c.req.param('id'))) return c.json({ error: 'not found' }, 404);
     return c.json({ ok: true });
+  });
+
+  // ---------- launchd 任务(铁律 2 例外⑤)----------
+  // 范围外 / com.xuanji.backend 在 service 层一律当作不存在,写操作到不了别的任务
+
+  const launchdErr = (c: Context, e: unknown) => c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+
+  api.get('/launchd/jobs', async (c) => {
+    if (!launchd) return c.json({ jobs: [], match: '', error: 'launchd 管理未启用' });
+    try {
+      return c.json({ jobs: await launchd.list(), match: launchd.match });
+    } catch (e) {
+      // launchctl 不可用时整页不挂:璇玑任务照常显示,launchd 部分给出原因
+      return c.json({ jobs: [], match: launchd.match, error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+
+  api.get('/launchd/jobs/:label/logs', async (c) => {
+    if (!launchd) return c.json({ error: 'not found' }, 404);
+    try {
+      return c.json(await launchd.logs(c.req.param('label')));
+    } catch (e) {
+      return launchdErr(c, e);
+    }
+  });
+
+  api.post('/launchd/jobs/:label/:op{enable|disable|kickstart|restart}', async (c) => {
+    if (!launchd) return c.json({ error: 'not found' }, 404);
+    const label = c.req.param('label');
+    const op = c.req.param('op');
+    try {
+      if (op === 'enable' || op === 'disable') await launchd.setEnabled(label, op === 'enable');
+      else await launchd.kickstart(label, op === 'restart');
+      return c.json({ ok: true });
+    } catch (e) {
+      return launchdErr(c, e);
+    }
+  });
+
+  /** 改显示名(只写璇玑库)与 / 或 执行时间(备份后改写 plist 并重新加载) */
+  api.patch('/launchd/jobs/:label', async (c) => {
+    if (!launchd) return c.json({ error: 'not found' }, 404);
+    const body = await c.req.json().catch(() => ({}));
+    const label = c.req.param('label');
+    try {
+      let backup: string | undefined;
+      if (typeof body.cron === 'string') backup = (await launchd.setSchedule(label, body.cron)).backup;
+      if (body.alias !== undefined) await launchd.setAlias(label, typeof body.alias === 'string' ? body.alias : null);
+      return c.json({ ok: true, backup });
+    } catch (e) {
+      return launchdErr(c, e);
+    }
+  });
+
+  /** 执行时间输入框的实时预览;target=launchd 附加 launchd 的编辑约束 */
+  api.get('/cron/preview', async (c) => {
+    const expr = c.req.query('expr') ?? '';
+    const target = c.req.query('target') === 'launchd' ? 'launchd' : 'xuanji';
+    return c.json(previewCron(expr, target));
   });
 
   // ---------- 验收面板(Acceptance Runbook)----------

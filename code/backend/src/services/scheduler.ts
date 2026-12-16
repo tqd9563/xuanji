@@ -110,14 +110,17 @@ export class SchedulerService {
     return this.storage.listScheduledJobs();
   }
 
-  /** 编辑任务定义;运行中/审批中不可编辑。熔断/错过/取消态编辑后自动回到 pending 重新排程 */
+  /**
+   * 编辑任务定义;运行中/审批中不可编辑。错过/取消态(旧数据)编辑后自动回到 pending 重新排程;
+   * 熔断态保持关闭——开 / 关只由列表行尾的开关决定(resume),改个 Prompt 不该顺手把任务打开。
+   */
   update(id: string, patch: UpdateJobInput): ScheduledJob {
     const job = this.storage.getScheduledJob(id);
     if (!job) throw new Error('任务不存在');
     if (job.status === 'running' || job.status === 'blocked') throw new Error('运行中的任务不能编辑,等它结束或先取消');
     this.unschedule(id);
     const revives: ScheduledJob['status'] =
-      job.status === 'fused' || job.status === 'missed' || job.status === 'canceled' ? 'pending' : job.status;
+      job.status === 'missed' || job.status === 'canceled' ? 'pending' : job.status;
     this.storage.updateScheduledJob(id, {
       name: patch.name ?? job.name,
       prompt: patch.prompt ?? job.prompt,
@@ -150,10 +153,15 @@ export class SchedulerService {
     return { runs: this.storage.listScheduledRuns(jobId, limit), total: this.storage.countScheduledRuns(jobId) };
   }
 
-  /** 周期任务暂停:停止调度,状态可逆(resume 恢复) */
+  /**
+   * 关闭(界面上的开关拨到关):停止调度,状态可逆(resume 恢复)。
+   * 周期任务任何未结束状态都可关;一次性任务只在尚未执行(pending)时可关——关掉后在执行时间之前还能再打开,
+   * 取代旧的不可逆「取消」。
+   */
   pause(id: string): boolean {
     const job = this.storage.getScheduledJob(id);
-    if (!job || job.kind !== 'cron') return false;
+    if (!job) return false;
+    if (job.kind === 'once' && job.status !== 'pending') return false;
     this.unschedule(id);
     this.storage.updateScheduledJob(id, { status: 'paused', nextRunAt: null });
     return true;
@@ -245,6 +253,14 @@ export class SchedulerService {
       const next = c.nextRun();
       this.storage.updateScheduledJob(job.id, { nextRunAt: next ? next.getTime() : null });
     }
+  }
+
+  /**
+   * 周期任务每期结束后重算下次触发时间。只在排程时写一次的话,nextRunAt 会停在第一期,
+   * 界面一直显示「即将执行」(2026-12-16 发现:每日晨报每天都跑了,nextRunAt 却停在 12/8)。
+   */
+  private nextOf(id: string): number | null {
+    return this.crons.get(id)?.nextRun()?.getTime() ?? null;
   }
 
   private unschedule(id: string) {
@@ -358,7 +374,7 @@ export class SchedulerService {
     }
 
     if (result === 'done') {
-      this.storage.updateScheduledJob(jobId, { status: 'pending', consecutiveFailures: 0, lastError: null });
+      this.storage.updateScheduledJob(jobId, { status: 'pending', consecutiveFailures: 0, lastError: null, nextRunAt: this.nextOf(jobId) });
       return;
     }
     const failures = job.consecutiveFailures + 1;
@@ -381,6 +397,7 @@ export class SchedulerService {
         status: 'pending',
         consecutiveFailures: failures,
         lastError: errorMessage ?? null,
+        nextRunAt: this.nextOf(jobId),
       });
     }
   }
