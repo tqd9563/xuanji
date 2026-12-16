@@ -1411,9 +1411,12 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     if (/^\/rename\b/.test(text)) {
       const newName = text.replace(/^\/rename\b/, '').trim();
       if (!newName) return toast('用法:/rename 新的会话名');
-      if (!d.sessionId) return toast('会话尚未开始,发送第一条消息后再改名');
+      // 认「这一页在看哪个会话」而非「派发进程是否已拿到 id」:续接/接回在装载时就知道 id,
+      // 重启后点开旧会话不必先发一条消息才能改名(改名只写璇玑库,不依赖活的 SDK 进程)
+      const renameId = panelSessionId;
+      if (!renameId) return toast('会话尚未开始,发送第一条消息后再改名');
       try {
-        await api.renameSession(d.sessionId, newName);
+        await api.renameSession(renameId, newName);
         setSessCtx((prev) => (prev ? { ...prev, name: newName } : prev));
         // 看板卡片靠 5s 轮询取名,不主动刷新要等 0–5s 才变——改名已落库,立刻重拉
         refreshPoll(api.sessions);

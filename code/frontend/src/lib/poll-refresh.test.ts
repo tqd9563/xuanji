@@ -54,6 +54,14 @@ describe('/rename 成功后必须调用 refreshPoll(api.sessions)', () => {
     const after = src.slice(i, i + 400);
     expect(after).toContain('refreshPoll(api.sessions)');
   });
+  // 重启后点开旧会话走续接入口,id 在 sessCtx 里,d.sessionId 要等发出第一条消息才有值;
+  // 改名只写璇玑库、不需要活的 SDK 进程,只认 d.sessionId 会误报「会话尚未开始」
+  it('改名用 panelSessionId,不只认 d.sessionId', () => {
+    const block = src.slice(src.indexOf("/^\\/rename\\b/.test(text)"), src.indexOf('await api.renameSession('));
+    expect(block.length).toBeGreaterThan(0);
+    expect(block).toContain('panelSessionId');
+    expect(src).not.toContain('api.renameSession(d.sessionId');
+  });
 });
 
 describe('sharedFetch 同 fetcher 并发合流', () => {
