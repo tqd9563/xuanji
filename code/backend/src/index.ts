@@ -22,6 +22,7 @@ import { GeminiCliAdapter } from './adapters/gemini-cli.js';
 import { TerminalManager } from './services/terminal.js';
 import { LarkBridge } from './services/lark/bridge.js';
 import { NotifyBotService } from './services/lark/notify-bots.js';
+import { WeeklyUsageSampler, installWeeklySampler } from './services/weekly-usage.js';
 
 const storage = new Storage(config.dataDir);
 // 通知机器人:定时任务会话经它私聊用户(凭证由 lark-cli 配置档保管)
@@ -75,6 +76,10 @@ setNotifyGate((scope, kind) => {
   const { notify } = readPrefs(storage);
   return notify[scope] && notify[kind];
 });
+// Weekly 用量曲线:整点探针(本小时无样本才起空会话拉 usage,0 token)+ 派发会话回合边界顺带落库
+const weeklySampler = new WeeklyUsageSampler(storage);
+installWeeklySampler(weeklySampler);
+weeklySampler.start();
 scheduler.init(); // 重启不丢任务:重新加载全部 pending/blocked 任务并注册 croner 触发器
 
 // 技能触发索引预热:冷库首扫要读近百万行 jsonl(实测 ~5s),放后台跑,

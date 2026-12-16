@@ -16,6 +16,7 @@ import {
   type TokenComp,
 } from '@/lib/utils';
 import { Pill, ProjChip, Tag } from '@/components/shared';
+import { WeeklyUsagePanel } from '@/components/WeeklyUsage';
 import { isStale, startTodo, useTodosChanged } from '@/views/Todos';
 
 // 观象台时钟已升格为全局状态栏 widget(components/StatusBar.tsx):
@@ -212,6 +213,9 @@ export function Dashboard({ onGoSession }: { onGoSession: (sessionId: string) =>
           {data.health.cli ?? 'CLI 不可用'}
         </span>
       </div>
+
+      {/* Weekly 用量曲线:统计条之下的通栏——「这周额度按什么节奏在烧」,与下方「谁在烧」的 Token 用量互为两面 */}
+      <WeeklyUsagePanel />
 
       {/* 左「最近活动」拉通整栏,右「Token 用量」把成本条形图与 7 日热力图合成一个模块——
           两者是同一个问题的两个视角(谁在烧 / 什么时候烧),分开放要来回扫视 */}

@@ -623,3 +623,45 @@ export interface RunbookRun {
   /** 输出落盘路径,面板 tail */
   logPath: string | null;
 }
+
+// ---------- Weekly 用量曲线 ----------
+
+/** 一次周额度读数(claude.ai 官方 utilization,0-100,精度 0.1) */
+export interface WeeklyUsageSample {
+  ts: number;
+  all: number;
+  /** 本周窗口的重置时刻(ms);窗口起点 = resetsAt - 7 天 */
+  resetsAt?: number;
+  /** 模型级周窗口(如 Fable) */
+  modelName?: string;
+  modelPct?: number;
+  /** probe = 整点探针;session = 派发会话回合边界顺带 */
+  source: 'probe' | 'session';
+}
+
+/** 某个小时内某会话的牌价成本(会话构成用) */
+export interface HourlySessionCost {
+  sessionId: string;
+  title: string;
+  project: string;
+  /** web = 璇玑派发;cron = 定时任务 / multica 等自动化;terminal = 终端直开 */
+  source: 'web' | 'cron' | 'terminal';
+  costUsd: number;
+}
+
+export interface HourlyUsageBucket {
+  /** 小时起点(ms,整点) */
+  hour: number;
+  totalCostUsd: number;
+  sessionCount: number;
+  /** 成本前 6 的会话(其余由 total - Σtop 推出) */
+  top: HourlySessionCost[];
+}
+
+export interface WeeklyUsageReport {
+  now: number;
+  samples: WeeklyUsageSample[];
+  hourly: HourlyUsageBucket[];
+  probe: { failures: number; lastError?: string; lastFailureAt?: number };
+  caliber: string;
+}

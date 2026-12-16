@@ -27,6 +27,7 @@ import { cachedModelCatalog } from '../services/models.js';
 import { isTodoStatus, resolveProject, statusPatch, validateTitle } from '../services/todos.js';
 import { normalizePrompt, pinOverLimit, PIN_MAX, trigTaken } from '../services/prompts.js';
 import { isUsageRange, usageReport, type UsageRange } from '../services/usage.js';
+import { activeWeeklySampler, weeklyUsageReport } from '../services/weekly-usage.js';
 import { weeklyReview } from '../services/weekly-review.js';
 import { startWeeklyDraft } from '../services/weekly-draft.js';
 import { liveEnvironments, resolveRunbook, resolveSessionCleanup, runRequest } from '../services/runbook.js';
@@ -488,6 +489,8 @@ export function createApi(
   };
   api.get('/usage', usageHandler());
   api.get('/usage/today', usageHandler('today'));
+  /** Weekly 用量曲线:近 7 天官方周额度读数 + 小时级会话成本构成 */
+  api.get('/weekly-usage', async (c) => c.json(await weeklyUsageReport(storage, activeWeeklySampler())));
 
   // ---------- M2 写操作与派发辅助 ----------
 

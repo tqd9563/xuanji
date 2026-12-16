@@ -725,3 +725,37 @@ export interface SideQuestion {
   memoryFile: string | null;
   createdAt: number;
 }
+
+// ---------- Weekly 用量曲线(后端 /api/weekly-usage) ----------
+
+export interface WeeklyUsageSample {
+  ts: number;
+  all: number;
+  resetsAt?: number;
+  modelName?: string;
+  modelPct?: number;
+  source: 'probe' | 'session';
+}
+
+export interface HourlySessionCost {
+  sessionId: string;
+  title: string;
+  project: string;
+  source: 'web' | 'cron' | 'terminal';
+  costUsd: number;
+}
+
+export interface HourlyUsageBucket {
+  hour: number;
+  totalCostUsd: number;
+  sessionCount: number;
+  top: HourlySessionCost[];
+}
+
+export interface WeeklyUsageReport {
+  now: number;
+  samples: WeeklyUsageSample[];
+  hourly: HourlyUsageBucket[];
+  probe: { failures: number; lastError?: string; lastFailureAt?: number };
+  caliber: string;
+}

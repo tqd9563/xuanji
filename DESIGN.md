@@ -406,6 +406,27 @@ components:
     textColor: "{colors.muted}"
     rounded: "{rounded.sm}"
     padding: "3px 9px"
+  weekly-chart-line-all:
+    textColor: "{colors.jade}"
+    width: "2px"
+  weekly-chart-line-model:
+    textColor: "{colors.violet}"
+    width: "1.5px"
+  weekly-chart-pace:
+    textColor: "{colors.muted}"
+    width: "1.5px"
+  weekly-chart-bar:
+    backgroundColor: "color-mix(in oklab, {colors.jade-dim} 42%, transparent)"
+    rounded: "1px"
+  weekly-chart-bar-hot:
+    backgroundColor: "color-mix(in oklab, {colors.amber} 60%, transparent)"
+    rounded: "1px"
+  weekly-chart-tip:
+    backgroundColor: "{colors.surface-opaque}"
+    textColor: "{colors.muted}"
+    rounded: "{rounded.sm}"
+    padding: "8px 10px"
+    width: "320px"
 ---
 
 # Design System: 璇玑 xuanji
@@ -826,6 +847,17 @@ Claude 回答(`.md`)默认给结构与强调上色,解决长回答「全是一�
 **设置 › 委派**。沿用 `.stg-*` 行式骨架,三组:「已接入」(CLI 状态指示 `.xj-dg-conn`、允许点名开关、默认模型下拉、连通与只读测试)、「通用」(每轮最多委派 1/2/3/5、单次超时 5/15/30 分钟、产物目录)、「尚未接入」。测试是三步清单(`.xj-dg-test`:认证 / 读取 / 越权探针),逐步点亮:等待 `·` faint、进行 `●` 玉色闪烁、通过 `✓` 绿、失败 `✕` 红并整行转红。越权探针没拦住时自动停用该 agent,状态指示转红「只读失效 · 已停用」;**测试按钮在停用状态下仍可点**,否则修好后没有入口重新验证。停用时只有「默认模型」行降到 45% 透明度。
 
 **不做的事**:不显示金额(对方 CLI 不报用量,只显示用时与工具调用次数);不给委派单开会话卡(它只读、一次性,撑不起看板上的一张卡);卡片上的场景与状态不用中文(与工具卡的函数名同属「机器词汇」,英文小写在等宽小字下更紧凑,2026-12-11 原型评审定)。
+
+### Weekly 用量曲线(Signature Component · 仪表盘 `.wk-*`)
+仪表盘「今日统计条」下方的通栏面板,回答一个问题:**这周的额度按什么节奏在烧,超没超匀速**。获批原型:`wiki/design/prototype-weekly-usage.html`。
+
+- **数据与口径:** claude.ai 官方 weekly 利用率(SDK usage 控制请求的 `utilization_precise`,0.1% 精度),每小时至少一个样本(整点探针 + 派发会话回合边界顺带)。时间轴恒为 UTC+8,与浏览器时区无关;周窗口每周二 19:00 重置。
+- **双轴单图:** 左轴累计 0–100% 固定刻度;右轴每小时增量 %/h,上限取「最大增量 × 2」使柱子只占下半区,不与曲线争位。柱在最底层,曲线在上。
+- **线:** All models `{colors.jade}` 2px、模型级周窗口(如 Fable)`{colors.violet}` 1.5px——紫延续「模型身份」语义,与会话状态条 Weekly 芯片同源;All models 下有 jade 7% 面积。曲线用单调三次插值(同 `d3.curveMonotoneX`),同一窗口只增不减,禁止会过冲的 cardinal / catmull-rom。
+- **断与连:** 只在周窗口重置处断线(竖虚线 `{colors.muted}` + 「重置 12/15 19:00」);无采样时段直接相连不留空,其增量按小时均摊,柱子降到 18% 透明度表示「估算」,当前不满一小时的段同理折算成小时速率。
+- **对照:** 匀速目标 = 每个窗口从 0 直线到 100% 的 `{colors.muted}` 5/4 虚线;匀速每小时 0.60%/h 为右轴上的 jade-dim 点线;75% 官方警戒线(`meter.warning`)琥珀虚线。增量 ≥ 2× 匀速的柱标琥珀——琥珀在此是阈值语义而非系列色。标题行写「匀速 x% · 超前/落后 y」,超前琥珀、落后绿。图下一行图例解释全部非数据记号。
+- **悬停提示(`.wk-tip`,320px):** 时刻(带 UTC+8)、两条线读数、匀速目标、较匀速、本小时增量,下接「主要消耗 · 区间 · N 个会话」:项目芯片 + 会话名(截断)+ 来源(web / 终端 / 定时)+ 成本占比,最多 4 行,余者并为「其余 N 个」;底部 faint 小字注明「会话占比按本机 jsonl 牌价成本估算」。移动端以点按替代悬停。
+- **状态:** 数据积累中(曲线只占右端,上方中性提示条写明何时满 7 天)、探针失败(琥珀提示条 + 读数注「截至 HH:MM」,不补点)、加载中(只画坐标,副标题「加载中…」)。
 
 ## 6. Do's and Don'ts
 
