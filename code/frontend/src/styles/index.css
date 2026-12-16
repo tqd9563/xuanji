@@ -620,6 +620,10 @@ button.tok-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -
 .md strong { font-weight: 700; }
 .md a { color: var(--jade); text-underline-offset: 2px; }
 .md code { font-family: var(--mono); font-size: 0.8125em; background: var(--surface-2); border: 1px solid var(--line-soft); padding: 1px 5px; border-radius: 4px; }
+/* 本地 HTML 路径(lib/local-html):外观保持原样(代码胶囊 / 正文),只染链接色 + 悬停下划线,点击交后端 open */
+.md a.xj-local-html { text-decoration: none; cursor: pointer; }
+.md a.xj-local-html:hover { text-decoration: underline; }
+.md a.xj-local-html code { color: var(--jade); }
 .md pre { background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: var(--r-m); padding: 10px 12px; overflow-x: auto; }
 .md pre code { background: none; border: 0; padding: 0; font-size: 0.75rem; line-height: 1.6; }
 .md table { border-collapse: collapse; font-size: 0.8125rem; max-width: 100%; display: block; overflow-x: auto; }
