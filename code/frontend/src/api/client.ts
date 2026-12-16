@@ -10,6 +10,9 @@ import type {
   ResolvedWorkdir,
   ScheduledJob,
   ScheduledRun,
+  LaunchdJob,
+  LaunchdLogTail,
+  CronPreview,
   SessionsBoard,
   Skill,
   Todo,
@@ -221,6 +224,16 @@ export const api = {
   pauseSchedule: (id: string) => mutate<{ ok: boolean }>(`/api/schedules/${id}/pause`, 'POST', {}),
   resumeSchedule: (id: string) => mutate<{ ok: boolean }>(`/api/schedules/${id}/resume`, 'POST', {}),
   cancelSchedule: (id: string) => mutate<{ ok: boolean }>(`/api/schedules/${id}/cancel`, 'POST', {}),
+  /** launchd 任务(铁律 2 例外⑤);error 非空 = launchctl 读取失败,璇玑任务不受影响 */
+  launchdJobs: () => get<{ jobs: LaunchdJob[]; match: string; error?: string }>('/api/launchd/jobs'),
+  launchdLogs: (label: string) =>
+    get<{ out: LaunchdLogTail | null; err: LaunchdLogTail | null }>(`/api/launchd/jobs/${encodeURIComponent(label)}/logs`),
+  launchdOp: (label: string, op: 'enable' | 'disable' | 'kickstart' | 'restart') =>
+    mutate<{ ok: boolean }>(`/api/launchd/jobs/${encodeURIComponent(label)}/${op}`, 'POST', {}),
+  updateLaunchd: (label: string, patch: { cron?: string; alias?: string | null }) =>
+    mutate<{ ok: boolean; backup?: string }>(`/api/launchd/jobs/${encodeURIComponent(label)}`, 'PATCH', patch),
+  cronPreview: (expr: string, target: 'launchd' | 'xuanji') =>
+    get<CronPreview>(`/api/cron/preview?expr=${encodeURIComponent(expr)}&target=${target}`),
 };
 
 /** ws 变更订阅:scope 变化时回调,前端据此重取对应资源 */

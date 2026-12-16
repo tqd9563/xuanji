@@ -279,6 +279,13 @@ export const skillInvocationsTable = sqliteTable('skill_invocations', {
 });
 
 /** 已扫描文件的指纹:(mtime,size) 都没变的文件跳过重解析,冷扫 4.7s → 热扫毫秒级 */
+/** launchd 任务的显示名(铁律 2 例外⑤:只存璇玑库,不写 plist) */
+export const launchdAliasesTable = sqliteTable('launchd_aliases', {
+  label: text('label').primaryKey(),
+  alias: text('alias').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
 export const skillScanFilesTable = sqliteTable('skill_scan_files', {
   path: text('path').primaryKey(),
   mtime: integer('mtime').notNull(),
@@ -424,6 +431,9 @@ export class Storage {
       CREATE INDEX IF NOT EXISTS idx_skill_invocations_day ON skill_invocations(day, skill);
       CREATE TABLE IF NOT EXISTS skill_scan_files (
         path TEXT PRIMARY KEY, mtime INTEGER NOT NULL, size INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS launchd_aliases (
+        label TEXT PRIMARY KEY, alias TEXT NOT NULL, updated_at INTEGER NOT NULL
       );
       CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
         name, description, body, project, type UNINDEXED, file UNINDEXED,
@@ -638,6 +648,24 @@ export class Storage {
       .insert(sessionNamesTable)
       .values({ sessionId, name, updatedAt: Date.now() })
       .onConflictDoUpdate({ target: sessionNamesTable.sessionId, set: { name, updatedAt: Date.now() } })
+      .run();
+  }
+
+  /** launchd label → 显示名 */
+  launchdAliases(): Map<string, string> {
+    return new Map(this.orm.select().from(launchdAliasesTable).all().map((r) => [r.label, r.alias]));
+  }
+
+  /** 设置 / 清除 launchd 显示名;null 或空串 = 清除,回到 label 短名 */
+  setLaunchdAlias(label: string, alias: string | null) {
+    if (!alias) {
+      this.orm.delete(launchdAliasesTable).where(eq(launchdAliasesTable.label, label)).run();
+      return;
+    }
+    this.orm
+      .insert(launchdAliasesTable)
+      .values({ label, alias, updatedAt: Date.now() })
+      .onConflictDoUpdate({ target: launchdAliasesTable.label, set: { alias, updatedAt: Date.now() } })
       .run();
   }
 

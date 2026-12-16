@@ -1468,24 +1468,73 @@ button.tok-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -
 .wikilink:hover { background: color-mix(in oklab, var(--jade) 24%, transparent); }
 
 /* ============ 定时 ============ */
-.cron-item { border-bottom: 1px solid var(--line-soft); }
-.cron-item:last-child { border-bottom: none; }
-.cron-row { display: flex; align-items: center; gap: 14px; padding: 13px 18px; cursor: pointer; transition: background 120ms var(--ease); }
-.cron-row:hover { background: var(--hover); }
-.cron-row .kind { font-family: var(--mono); font-size: 0.6875rem; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 4px; padding: 1px 7px; white-space: nowrap; }
-.cron-row .name { font-weight: 600; font-size: 0.8125rem; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cron-row .when { font-size: 0.75rem; margin-left: auto; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.cron-row .when .clock { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.cron-row .when .rel { color: var(--faint); }
-.cron-detail { display: none; padding: 4px 18px 16px 18px; }
-.cron-item.open .cron-detail { display: block; }
-.cron-detail .prompt {
-  font-family: var(--mono); font-size: 0.75rem; color: var(--muted);
-  background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: var(--r-s);
-  padding: 10px 14px; margin-bottom: 12px; white-space: pre-wrap;
+/* ---------- 定时任务:璇玑 + launchd 统一列表(2026-12-16 原型获批,见 DESIGN.md「定时任务列表」) ---------- */
+/* 行:来源 tag · 性质 tag · 名称 …… 近 7 期 · 例外胶囊 · 时间 · 开关 */
+.crn-row { display: flex; align-items: center; gap: 12px; padding: 0 18px; min-height: 48px; border-bottom: 1px solid var(--line-soft); cursor: pointer; transition: background 120ms var(--ease); }
+.crn-row:last-child { border-bottom: none; }
+.crn-row:hover, .crn-row.crn-sel { background: var(--hover); }
+.crn-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -2px; }
+.crn-tags { display: flex; gap: 6px; flex: none; width: 112px; }
+/* 来源 / 性质 tag:等明度分类色(oklch 0.78 0.12 H)16% tint 底 + 同色字,与项目芯片同一套词汇;
+   来源 Xuanji 用品牌玉、launchd 用 270;性质 周期 195 / 一次性 345 / 常驻 50——避开状态色,五枚互不撞色 */
+.crn-src, .crn-kind { font-size: 0.6875rem; line-height: 18px; padding: 0 7px; border-radius: 4px; white-space: nowrap; }
+.crn-src { font-family: var(--mono); min-width: 62px; text-align: center; box-sizing: border-box; }
+.crn-src.xj { color: var(--jade); background: color-mix(in oklab, var(--jade) 16%, transparent); }
+.crn-src.ld { color: oklch(0.78 0.12 270); background: oklch(0.78 0.12 270 / 0.16); }
+.crn-kind.cron { color: oklch(0.78 0.12 195); background: oklch(0.78 0.12 195 / 0.16); }
+.crn-kind.once { color: oklch(0.78 0.12 345); background: oklch(0.78 0.12 345 / 0.16); }
+.crn-kind.daemon { color: oklch(0.78 0.12 50); background: oklch(0.78 0.12 50 / 0.16); }
+.crn-name { font-size: 0.8125rem; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crn-orig { font-family: var(--mono); font-size: 0.6875rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.crn-row.crn-off .crn-name, .crn-row.crn-off .crn-clock { color: var(--faint); }
+.crn-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
+.crn-clock { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 0.75rem; color: var(--ink); }
+.crn-rel { font-size: 0.75rem; color: var(--faint); min-width: 7.5em; }
+.crn-sw { width: 34px; display: flex; justify-content: flex-end; flex: none; }
+.crn-group { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 18px; font-size: 0.75rem; color: var(--muted); border-bottom: 1px solid var(--line-soft); background: var(--surface-2); text-align: left; cursor: pointer; }
+.crn-group:hover { color: var(--ink); }
+.crn-group .caret { display: inline-block; color: var(--faint); transition: transform 160ms var(--ease); }
+.crn-group[aria-expanded="true"] .caret { transform: rotate(90deg); }
+.crn-group .n { font-family: var(--mono); color: var(--faint); }
+.crn-warn { display: flex; align-items: center; gap: 8px; margin: 12px 18px; font-size: 0.75rem; color: var(--amber); background: var(--tint-amber); border-radius: var(--r-s); padding: 7px 12px; }
+.crn-warn .btn { margin-left: auto; }
+/* 详情抽屉(字段词汇沿用提示词抽屉的 .pl-field / .pl-row) */
+.crn-drawer .drawer-head .meta { align-items: center; }
+.crn-ro { font-size: 0.6875rem; color: var(--faint); margin-left: 6px; font-weight: 400; letter-spacing: 0; }
+.crn-cmd { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-s); padding: 8px 12px; white-space: pre-wrap; word-break: break-all; }
+.crn-expr { width: 100%; max-width: 22em; font-family: var(--mono); }
+.crn-expr[aria-invalid="true"] { border-color: var(--red); }
+.crn-expand { margin-top: 8px; font-size: 0.6875rem; color: var(--muted); }
+.crn-ticks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.crn-ticks span { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 0.6875rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line-soft); border-radius: 4px; padding: 0 6px; }
+.crn-ticks em { font-style: normal; color: var(--faint); }
+.crn-err { color: var(--red); font-size: 0.6875rem; margin-top: 6px; }
+.crn-kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 0.75rem; color: var(--muted); }
+.crn-kv b { color: var(--ink); font-weight: 500; font-family: var(--mono); word-break: break-all; }
+.crn-log-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.crn-log-head h3 { margin: 0 !important; flex: none; white-space: nowrap; }
+.crn-log-head .crn-tabs { display: inline-flex; gap: 2px; }
+.crn-log-head .crn-tabs button { font-size: 0.6875rem; color: var(--muted); padding: 1px 8px; border-radius: 4px; border: 1px solid transparent; }
+.crn-log-head .crn-tabs button[aria-pressed="true"] { color: var(--ink); border-color: var(--line); background: var(--surface); }
+.crn-log-head .mono { margin-left: auto; font-size: 0.6875rem; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.crn-log { font-family: var(--mono); font-size: 0.6875rem; line-height: 1.6; color: var(--muted); background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r-s); padding: 8px 12px; max-height: 14em; overflow: auto; white-space: pre; }
+.crn-log.empty { color: var(--faint); white-space: normal; }
+.crn-red, .crn-amber, .crn-mute { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; border-radius: var(--r-s); padding: 7px 12px; margin-bottom: 16px; }
+.crn-red { color: var(--red); background: var(--tint-red); }
+.crn-amber { color: var(--amber); background: var(--tint-amber); }
+.crn-mute { color: var(--muted); background: var(--tint-muted); }
+.crn-red .btn, .crn-amber .btn { margin-left: auto; }
+.crn-dirty { font-size: 0.6875rem; color: var(--faint); }
+.crn-dirty.on { color: var(--amber); }
+@media (prefers-reduced-motion: reduce) { .crn-group .caret { transition: none; } }
+/* 窄屏:名称一行、时间与开关换到第二行靠右 */
+@media (max-width: 640px) {
+  .crn-row { flex-wrap: wrap; row-gap: 4px; padding: 8px 14px; }
+  .crn-name { flex: 1 1 0; }
+  .crn-orig { display: none; }
+  .crn-right { width: 100%; justify-content: flex-end; }
+  .crn-rel { min-width: 0; }
 }
-.cron-meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.75rem; color: var(--muted); margin-bottom: 12px; }
-.cron-meta b { color: var(--ink); font-weight: 600; }
 .runs { width: 100%; border-collapse: collapse; font-size: 0.75rem; }
 .runs th { text-align: left; color: var(--faint); font-weight: 600; padding: 5px 10px; border-bottom: 1px solid var(--line-soft); }
 .runs td { padding: 6px 10px; border-bottom: 1px solid var(--line-soft); color: var(--muted); vertical-align: top; }
@@ -1495,7 +1544,6 @@ button.tok-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -
 .runs .sid:hover { text-decoration: underline; }
 .runs-more { display: block; font-size: 0.6875rem; color: var(--faint); padding: 8px 10px 0; background: none; border: none; cursor: pointer; text-align: left; }
 .runs-more:hover { color: var(--ink); }
-.fuse-note { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--red); background: var(--tint-red); border-radius: var(--r-s); padding: 7px 12px; margin-bottom: 12px; }
 .notice-amber { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--amber); background: var(--tint-amber); border-radius: var(--r-s); padding: 7px 12px; margin-bottom: 12px; }
 /* 折叠行上的近 7 期状态点(周期任务,不展开也能扫出好坏,左旧右新) */
 .runline { display: inline-flex; align-items: center; gap: 3px; }
@@ -2151,7 +2199,7 @@ body.wall-glass .modal.stg-modal { background: var(--surface-opaque); }
   .switch { width: 46px; height: 28px; }
   .switch::after { width: 22px; height: 22px; }
   .switch::before { content: ''; position: absolute; inset: -8px; } /* 扩大触控区,不改变视觉尺寸 */
-  .mem-item, .cron-row, .rv-sess, .more-row { min-height: 48px; }
+  .mem-item, .crn-row, .rv-sess, .more-row { min-height: 48px; }
   .need-item, .run-item { min-height: 44px; }
   .col-more, .runs-more { min-height: 44px; display: flex; align-items: center; justify-content: center; }
 

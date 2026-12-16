@@ -325,6 +325,40 @@ export interface ScheduledJob {
   notifyBot: string;
 }
 
+/** 本机 launchd 任务(后端 LaunchdJob 的镜像) */
+export interface LaunchdJob {
+  label: string;
+  name: string;
+  alias: string | null;
+  kind: 'cron' | 'daemon';
+  cron: string | null;
+  scheduleText: string | null;
+  on: boolean;
+  loaded: boolean;
+  running: boolean;
+  pid: number | null;
+  runs: number | null;
+  lastExit: number | null;
+  lastSignal: string | null;
+  nextRunAt: number | null;
+  program: string;
+  cwd: string | null;
+  plistPath: string;
+  outPath: string | null;
+  errPath: string | null;
+}
+
+export interface LaunchdLogTail {
+  path: string;
+  exists: boolean;
+  text: string;
+  mtime: number | null;
+}
+
+export type CronPreview =
+  | { ok: true; summary: string; ticks: string[]; entries: number; nextRunAt: number | null }
+  | { ok: false; error: string };
+
 export interface ScheduledRun {
   id: number;
   jobId: string;

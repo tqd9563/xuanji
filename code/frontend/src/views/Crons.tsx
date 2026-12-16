@@ -1,21 +1,24 @@
 /**
- * 定时任务(M3):一次性 + 周期统一列表,croner 调度,到点创建真实派发会话。
+ * 定时任务(M3):璇玑任务(croner 调度,到点创建真实派发会话)与本机 launchd 任务(铁律 2 例外⑤)同列一张表。
+ * 行尾开关管开 / 关,点行打开详情抽屉(components/CronDrawer.tsx)编辑;新建仍走居中模态。
  * 失败/需审批排查走只读回放(同会话看板同一份组件),不新开会话问 Claude——
  * 架构铁律:非公开格式(session jsonl)解析只在 Adapter 层,前端只消费后端已归一化的 Replay。
  */
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/api/client';
 import type { NotifyBotsList, Replay, ScheduledJob, ScheduledRun } from '@/api/types';
+import { CronDrawer, type ReplayTarget } from '@/components/CronDrawer';
+import { BUDGETS, KIND_LABEL, ldRow, MODELS, PERM_LABEL, PERMS, sortEnded, sortRows, SRC_LABEL, xjRow, type CronRow } from '@/lib/crons';
 import { usePoll } from '@/lib/hooks';
 import { setDispatchIntent } from '@/lib/dispatch';
 import { CompactionCard, confirmBox, Drawer, Empty, Md, PrLinkCard, toast, ToolCard } from '@/components/shared';
 import { DropUp } from '@/components/DropUp';
-import { LbAva, NotifyBotDD } from '@/components/LarkBots';
+import { NotifyBotDD } from '@/components/LarkBots';
 import { initialNotify, NOTIFY_BOTS_CHANGED, OPEN_SETTINGS_EVENT, resolveNotify } from '@/lib/notify-bots';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-type Filter = 'all' | 'once' | 'cron';
+type Filter = 'all' | 'xj' | 'ld';
 
 /**
  * 回放抽屉的上下文。定时会话不进「会话」看板(续接并发过消息后才回去),这里是它们唯一的入口,
@@ -28,34 +31,6 @@ interface ReplayMeta {
   dispatchId: string | null;
 }
 
-const STATE_PILL: Record<ScheduledJob['status'], { cls: string; txt: string }> = {
-  pending: { cls: 'pill-sched', txt: '待执行' },
-  running: { cls: 'pill-run', txt: '运行中' },
-  blocked: { cls: 'pill-blk', txt: '需审批' },
-  done: { cls: 'pill-done', txt: '已完成' },
-  error: { cls: 'pill-err', txt: '失败' },
-  fused: { cls: 'pill-err', txt: '已熔断' },
-  missed: { cls: 'pill-blk', txt: '已错过' },
-  canceled: { cls: 'pill-idle', txt: '已取消' },
-  paused: { cls: 'pill-idle', txt: '已暂停' },
-};
-
-const CRON_LABELS: Record<string, string> = {
-  '0 9 * * *': '每天 09:00',
-  '0 18 * * 5': '每周五 18:00',
-  '0 8 * * 1': '每周一 08:00',
-};
-
-function relTime(ts: number): string {
-  const diff = ts - Date.now();
-  if (diff <= 0) return '即将执行';
-  const m = Math.round(diff / 60_000);
-  if (m < 60) return `约 ${m} 分钟后`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `约 ${h} 小时后`;
-  return `约 ${Math.round(h / 24)} 天后`;
-}
-
 function fmtDateTime(ts: number): string {
   return new Date(ts).toLocaleString('zh-CN', {
     month: 'numeric',
@@ -66,50 +41,6 @@ function fmtDateTime(ts: number): string {
   });
 }
 
-function whenOf(job: ScheduledJob): { when: string; rel: string } {
-  if (job.kind === 'once') {
-    const when = job.status === 'running' ? '运行中' : job.runAt ? fmtDateTime(job.runAt) : '—';
-    const rel =
-      job.status === 'pending' && job.runAt
-        ? relTime(job.runAt)
-        : job.status === 'done'
-          ? '已完成'
-          : job.status === 'error'
-            ? '运行失败'
-            : job.status === 'missed'
-              ? '已错过'
-              : job.status === 'canceled'
-                ? '已取消'
-                : '';
-    return { when, rel };
-  }
-  const when = (job.cronExpr && CRON_LABELS[job.cronExpr]) || job.cronExpr || '—';
-  const rel =
-    job.status === 'fused'
-      ? '已暂停(熔断)'
-      : job.status === 'paused'
-        ? '已暂停'
-        : job.status === 'pending' && job.nextRunAt
-          ? `下次 ${relTime(job.nextRunAt)}`
-          : '';
-  return { when, rel };
-}
-
-const PERM_LABEL: Record<string, string> = {
-  acceptEdits: '自动接受编辑',
-  default: '保守',
-  plan: '计划模式',
-  bypassPermissions: '完全放行',
-};
-const PERMS = ['acceptEdits', 'default', 'plan', 'bypassPermissions'];
-const MODELS = ['sonnet', 'opus', 'haiku', 'fable'];
-const BUDGETS: [string, number | undefined][] = [
-  ['$10 / 次', 10],
-  ['$20 / 次', 20],
-  ['$50 / 次', 50],
-  ['$100 / 次', 100],
-  ['不限', undefined],
-];
 const TIME_CHIPS: [string, string][] = [
   ['20', '今晚 20:00'],
   ['22', '今晚 22:00'],
@@ -460,8 +391,9 @@ function JobModal({
 
 export function Crons() {
   const { data, refresh } = usePoll(api.schedules, 15_000);
+  const { data: ldData, refresh: refreshLd } = usePoll(api.launchdJobs, 15_000);
   const { data: projectsData } = usePoll(api.projects, 60_000);
-  // 通知机器人列表:详情「通知」项与弹窗下拉共用;设置里改了之后立即重拉
+  // 通知机器人列表:抽屉「飞书通知」与新建弹窗下拉共用;设置里改了之后立即重拉
   const { data: bots, refresh: refreshBots } = usePoll(api.notifyBots, 30_000);
   useEffect(() => {
     window.addEventListener(NOTIFY_BOTS_CHANGED, refreshBots);
@@ -470,419 +402,253 @@ export function Crons() {
   const cwdOptions = useMemo(() => (projectsData?.projects ?? []).map((p) => p.path), [projectsData]);
 
   const [filter, setFilter] = useState<Filter>('all');
-  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
-  const [runsCache, setRunsCache] = useState<Record<string, { runs: ScheduledRun[]; total: number }>>({});
-  const [modalJob, setModalJob] = useState<ScheduledJob | 'new' | null>(null);
+  const [endedOpen, setEndedOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [selKey, setSelKey] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  /** 周期任务折叠行上的近 7 期状态点 */
+  const [runline, setRunline] = useState<Record<string, ScheduledRun[]>>({});
 
   const [replay, setReplay] = useState<Replay | null>(null);
   const [replayMeta, setReplayMeta] = useState<ReplayMeta | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
 
-  const jobs = data?.jobs ?? [];
-  const filtered = jobs.filter((j) => filter === 'all' || j.kind === filter);
+  const refreshAll = () => {
+    refresh();
+    refreshLd();
+  };
 
-  const loadRuns = async (jobId: string, limit?: number) => {
-    try {
-      const r = await api.scheduleRuns(jobId, limit);
-      setRunsCache((prev) => ({ ...prev, [jobId]: r }));
-    } catch {
-      /* 静默:折叠详情区兜底展示"尚未运行" */
+  const xjJobs = data?.jobs ?? [];
+  const rows: CronRow[] = [...xjJobs.map((j) => xjRow(j)), ...(ldData?.jobs ?? []).map((j) => ldRow(j))];
+  const visible = rows.filter((r) => filter === 'all' || r.src === filter);
+  const live = sortRows(visible.filter((r) => !r.ended));
+  const ended = sortEnded(visible.filter((r) => r.ended));
+  const sel = rows.find((r) => r.key === selKey) ?? null;
+  const count = (src: 'xj' | 'ld') => rows.filter((r) => r.src === src).length;
+
+  // 近 7 期:每个周期任务跑完一期(updatedAt 变了)才重拉
+  const cronSig = xjJobs
+    .filter((j) => j.kind === 'cron')
+    .map((j) => `${j.id}:${j.updatedAt}`)
+    .join(',');
+  useEffect(() => {
+    for (const j of xjJobs.filter((x) => x.kind === 'cron')) {
+      api
+        .scheduleRuns(j.id, 7)
+        .then((r) => setRunline((prev) => ({ ...prev, [j.id]: r.runs })))
+        .catch(() => {
+          /* 静默:不画状态点 */
+        });
     }
-  };
+  }, [cronSig]);
 
-  const toggle = (job: ScheduledJob) => {
-    setOpenIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(job.id)) next.delete(job.id);
-      else {
-        next.add(job.id);
-        if (!runsCache[job.id]) void loadRuns(job.id, 7);
-      }
-      return next;
-    });
-  };
-
-  const openReplay = async (sessionId: string, meta: Omit<ReplayMeta, 'sessionId'>) => {
-    setDrawerOpen(true);
-    setReplay(null);
-    setReplayMeta({ sessionId, ...meta });
+  /** 行尾开关:关任何任务都确认;开 launchd 任务也确认(改的是系统配置),开璇玑任务不确认 */
+  const flip = async (r: CronRow) => {
+    const to = !r.on;
+    const n = r.name;
+    let msg: string | null = null;
+    if (!to) {
+      msg =
+        r.kind === 'daemon'
+          ? `停止常驻任务「${n}」?\n进程会被终止,KeepAlive 不再拉起,重启电脑后也保持停止。`
+          : r.src === 'ld'
+            ? `关闭「${n}」?\n到点不再触发,重启电脑后也保持关闭;plist 原样保留。`
+            : r.kind === 'once'
+              ? `关闭一次性任务「${n}」?\n到点不会执行;在执行时间之前随时可以再打开。`
+              : `关闭周期任务「${n}」?\n到点不再触发,随时可再打开。`;
+    } else if (r.src === 'ld') {
+      msg = r.kind === 'daemon' ? `启动常驻任务「${n}」?` : `开启「${n}」?\n按 ${r.ld?.cron ?? r.clock} 恢复触发。`;
+    }
+    if (msg && !(await confirmBox(msg))) return;
     try {
-      setReplay(await api.replay(sessionId));
+      if (r.xj) await (to ? api.resumeSchedule(r.xj.id) : api.pauseSchedule(r.xj.id));
+      else if (r.ld) await api.launchdOp(r.ld.label, to ? 'enable' : 'disable');
+      toast(to ? (r.kind === 'daemon' ? '已启动' : '已开启') : r.kind === 'daemon' ? '已停止' : '已关闭');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+    }
+    refreshAll();
+  };
+
+  const openDetail = (r: CronRow) => {
+    setSelKey(r.key);
+    setDetailOpen(true);
+  };
+
+  /** 运行历史里的结果会话 → 只读回放;回放抽屉关掉后回到原来的详情抽屉 */
+  const openReplay = async (t: ReplayTarget) => {
+    setDetailOpen(false);
+    setReplayOpen(true);
+    setReplay(null);
+    setReplayMeta(t);
+    try {
+      setReplay(await api.replay(t.sessionId));
     } catch {
       toast('回放不可用:会话记录不存在或已清理');
-      setDrawerOpen(false);
+      closeReplay();
     }
+  };
+  const closeReplay = () => {
+    setReplayOpen(false);
+    if (selKey) setDetailOpen(true);
   };
 
   /** 进派发页继续这个会话:进程内还在 → attach 接回原事件流;否则 --resume 冷启动续接 */
   const resumeToDispatch = (jobName: string, meta: ReplayMeta) => {
-    setDrawerOpen(false);
+    setReplayOpen(false);
     const { sessionId, cwd, dispatchId } = meta;
     const target = { sessionId, name: jobName, cwd, project: cwd.split('/').filter(Boolean).pop() ?? cwd };
     setDispatchIntent(dispatchId ? { attach: { dispatchId, ...target } } : { resume: target });
     location.hash = 'dispatch';
   };
 
-  const runNow = async (job: ScheduledJob) => {
-    try {
-      await api.runScheduleNow(job.id);
-      toast('已触发一次立即运行');
-      refresh();
-      if (openIds.has(job.id)) void loadRuns(job.id, 7);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const pauseOrCancel = async (job: ScheduledJob) => {
-    const isCron = job.kind === 'cron';
-    if (!(await confirmBox(isCron ? `暂停周期任务「${job.name}」?\n到点不再触发,随时可恢复。` : `取消一次性任务「${job.name}」?\n到点不再触发。`))) return;
-    try {
-      if (isCron) await api.pauseSchedule(job.id);
-      else await api.cancelSchedule(job.id);
-      toast(isCron ? '已暂停' : '已取消');
-      refresh();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const resumeJob = async (job: ScheduledJob) => {
-    try {
-      await api.resumeSchedule(job.id);
-      toast('已恢复调度');
-      refresh();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const remove = async (job: ScheduledJob) => {
-    if (!(await confirmBox(`删除任务「${job.name}」?\n定义与运行历史一并删除,不可恢复。`))) return;
-    try {
-      await api.deleteSchedule(job.id);
-      toast('已删除');
-      refresh();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e));
-    }
+  const rowEl = (r: CronRow) => {
+    const runs = r.xj && r.kind === 'cron' ? runline[r.xj.id] : undefined;
+    return (
+      <div
+        key={r.key}
+        className={`crn-row ${!r.ended && !r.on ? 'crn-off' : ''} ${detailOpen && r.key === selKey ? 'crn-sel' : ''}`}
+        role="button"
+        tabIndex={0}
+        aria-label={`打开 ${r.name} 详情`}
+        onClick={() => openDetail(r)}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          openDetail(r);
+        }}
+      >
+        <span className="crn-tags">
+          <span className={`crn-src ${r.src}`}>{SRC_LABEL[r.src]}</span>
+          <span className={`crn-kind ${r.kind}`}>{KIND_LABEL[r.kind]}</span>
+        </span>
+        <span className="crn-name" title={r.ld?.label ?? r.name}>
+          {r.name}
+        </span>
+        {r.orig && <span className="crn-orig">{r.orig}</span>}
+        <span className="crn-right">
+          {runs && runs.length > 0 && (
+            <span className="runline" title="近 7 期运行状态(左旧右新)">
+              {[...runs]
+                .slice(0, 7)
+                .reverse()
+                .map((x) => (
+                  <i key={x.id} className={x.status === 'done' ? 'g' : x.status === 'error' ? 'r' : 'a'} />
+                ))}
+            </span>
+          )}
+          {r.pill && (
+            <span className={`pill ${r.pill.cls}`}>
+              <span className="dot" />
+              {r.pill.txt}
+            </span>
+          )}
+          <span className="crn-clock">{r.clock}</span>
+          {/* 已结束的一次性任务不留相对时间与开关的空位,时刻右缘贴齐上方开关右缘 */}
+          {!r.ended && (
+            <>
+              <span className="crn-rel">{r.rel}</span>
+              <span className="crn-sw">
+                <span
+                  className={`switch ${r.on ? 'on' : ''}`}
+                  role="switch"
+                  tabIndex={0}
+                  aria-checked={r.on}
+                  aria-label={`${r.on ? '关闭' : '开启'} ${r.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void flip(r);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void flip(r);
+                  }}
+                />
+              </span>
+            </>
+          )}
+        </span>
+      </div>
+    );
   };
 
   return (
     <>
       <div className="view-head">
         <h1>定时任务</h1>
-        <span className="sub">安排未来 / 周期任务,到点由常驻后端自动开一个 Claude 会话执行</span>
         <span className="spacer" />
         <div className="filter-tabs">
           {(
             [
-              ['all', '全部'],
-              ['once', '一次性'],
-              ['cron', '周期'],
-            ] as [Filter, string][]
-          ).map(([f, label]) => (
+              ['all', '全部', null],
+              ['xj', '璇玑', count('xj')],
+              ['ld', 'launchd', count('ld')],
+            ] as [Filter, string, number | null][]
+          ).map(([f, label, n]) => (
             <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
               {label}
+              {n != null && (
+                <span className="mono" style={{ color: 'var(--faint)', marginLeft: 4 }}>
+                  {f === 'ld' && ldData?.error ? '!' : n}
+                </span>
+              )}
             </button>
           ))}
         </div>
-        <Button variant="primary" onClick={() => setModalJob('new')}>
+        <Button variant="primary" onClick={() => setCreating(true)}>
           ＋ 新建任务
         </Button>
       </div>
 
       <div className="panel">
-        {filtered.length === 0 && (
+        {ldData?.error && filter !== 'xj' && (
+          <div className="crn-warn">
+            <span>⚠</span>
+            <span>launchd 读取失败({ldData.error}),下面只有璇玑任务。</span>
+            <button className="btn btn-sm" onClick={refreshLd}>
+              重试
+            </button>
+          </div>
+        )}
+        {live.map(rowEl)}
+        {live.length === 0 && ended.length === 0 && (
           <Empty>
-            <p>{jobs.length === 0 ? '还没有定时任务。' : '该分类下暂无任务。'}</p>
+            <p>
+              {filter === 'ld'
+                ? `~/Library/LaunchAgents 里没有 label 含「${ldData?.match ?? 'lilith'}」的任务。`
+                : filter === 'xj'
+                  ? '还没有璇玑定时任务。'
+                  : '还没有定时任务。'}
+            </p>
           </Empty>
         )}
-        <div>
-          {filtered.map((job) => {
-            const { when, rel } = whenOf(job);
-            const open = openIds.has(job.id);
-            const cached = runsCache[job.id];
-            const nr = resolveNotify(job.notifyBot, bots);
-            const whenColor =
-              job.status === 'fused' || job.status === 'missed' || job.status === 'canceled' || job.status === 'paused'
-                ? 'var(--faint)'
-                : job.status === 'blocked'
-                  ? 'var(--amber)'
-                  : 'var(--ink)';
-            return (
-              <div key={job.id} className={`cron-item ${open ? 'open' : ''}`}>
-                <div className="cron-row" onClick={() => toggle(job)}>
-                  <span className={`pill ${STATE_PILL[job.status].cls}`}>
-                    <span className="dot" />
-                    {STATE_PILL[job.status].txt}
-                  </span>
-                  <span className="kind">{job.kind === 'once' ? '一次性' : '周期'}</span>
-                  <span className="name">{job.name}</span>
-                  <span className="when">
-                    {job.kind === 'cron' && cached && cached.runs.length > 0 && (
-                      <span className="runline" title="近期运行状态(左旧右新)">
-                        {[...cached.runs]
-                          .slice(0, 7)
-                          .reverse()
-                          .map((r) => (
-                            <i key={r.id} className={r.status === 'done' ? 'g' : r.status === 'error' ? 'r' : 'a'} />
-                          ))}
-                      </span>
-                    )}
-                    <span className="clock" style={{ color: whenColor }}>
-                      {when}
-                    </span>
-                    <span className="rel">{rel}</span>
-                  </span>
-                </div>
-                {open && (
-                  <div className="cron-detail">
-                    {job.status === 'blocked' && job.resultSessionId && (
-                      <div className="notice-amber">
-                        <span>◷</span>
-                        <span>已挂起等审批:{job.lastError || '会话正在等待权限确认'}。审批横幅已发,你处理后自动继续。</span>
-                        <span className="spacer" />
-                        <button
-                          className="btn btn-sm btn-primary"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void openReplay(job.resultSessionId!, { cwd: job.cwd, status: job.status, dispatchId: job.liveDispatchId ?? null });
-                          }}
-                        >
-                          去审批
-                        </button>
-                      </div>
-                    )}
-                    {job.status === 'fused' && (
-                      <div className="fuse-note">
-                        <span>⚠</span>
-                        <span>
-                          连续失败 {job.consecutiveFailures} 次已熔断{job.lastError ? `:${job.lastError}` : ''}。修复后手动恢复调度。
-                        </span>
-                        <button
-                          className="btn btn-sm"
-                          style={{ marginLeft: 'auto' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void resumeJob(job);
-                          }}
-                        >
-                          恢复
-                        </button>
-                      </div>
-                    )}
-                    {job.status === 'missed' && (
-                      <div className="notice-amber">
-                        <span>◷</span>
-                        <span>电脑睡眠错过触发,且超出 30 分钟补跑宽限期,已标记为「已错过」。</span>
-                        <button
-                          className="btn btn-sm"
-                          style={{ marginLeft: 'auto' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void runNow(job);
-                          }}
-                        >
-                          立即补跑
-                        </button>
-                      </div>
-                    )}
-                    {nr.kind === 'gone' && (
-                      <div className="notice-amber">
-                        <span>⚠</span>
-                        <span>
-                          所选机器人「{nr.goneName}」已移除,将改用默认({nr.bot?.name ?? '璇玑'})。
-                        </span>
-                        <button
-                          className="btn btn-sm"
-                          style={{ marginLeft: 'auto' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setModalJob(job);
-                          }}
-                        >
-                          改选
-                        </button>
-                      </div>
-                    )}
-                    <div className="cron-meta">
-                      <span>
-                        目录 <b className="mono">{job.cwd}</b>
-                      </span>
-                      <span>
-                        模型 <b>{job.model ?? '默认'}</b>
-                      </span>
-                      <span>
-                        权限 <b>{PERM_LABEL[job.permissionMode] ?? job.permissionMode}</b>
-                      </span>
-                      <span>
-                        预算 <b>{job.maxBudgetUsd != null ? `$${job.maxBudgetUsd} / 次` : '不限'}</b>
-                      </span>
-                      <span>
-                        通知{' '}
-                        {nr.kind === 'none' ? (
-                          <b>不通过飞书</b>
-                        ) : nr.bot ? (
-                          <b>
-                            <LbAva bot={nr.bot} size="xs" />
-                            {nr.bot.name}
-                          </b>
-                        ) : (
-                          <b>默认机器人</b>
-                        )}
-                      </span>
-                      <span>
-                        执行 <b>Agent SDK 会话</b>
-                      </span>
-                    </div>
-                    <div className="prompt">{job.prompt}</div>
-                    {!cached || cached.runs.length === 0 ? (
-                      <div style={{ fontSize: '0.75rem', color: 'var(--faint)', padding: '4px 0' }}>尚未运行,无历史记录。</div>
-                    ) : (
-                      <>
-                        <table className="runs">
-                          <thead>
-                            <tr>
-                              <th>{job.kind === 'cron' ? '周期(计划时间)' : '时间'}</th>
-                              <th>耗时</th>
-                              <th>成本</th>
-                              <th>结果会话 / 日志</th>
-                              <th>状态</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {cached.runs.map((r) => (
-                              <tr key={r.id}>
-                                <td>
-                                  {new Date(r.scheduledFor).toLocaleString('zh-CN', {
-                                    month: 'numeric',
-                                    day: 'numeric',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                    hour12: false,
-                                  })}
-                                  {r.error && <div style={{ color: 'var(--red)', fontSize: '0.6875rem', marginTop: 2 }}>{r.error}</div>}
-                                </td>
-                                <td>{r.durationMs != null ? `${Math.round(r.durationMs / 1000)}s` : r.status === 'running' ? '进行中' : '—'}</td>
-                                <td>{r.costUsd != null ? `$${r.costUsd.toFixed(2)}` : '—'}</td>
-                                <td>
-                                  {r.sessionId ? (
-                                    <button
-                                      className="sid"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void openReplay(r.sessionId!, {
-                                          cwd: job.cwd,
-                                          status: r.status,
-                                          dispatchId: r.liveDispatchId ?? null,
-                                        });
-                                      }}
-                                    >
-                                      {r.sessionId.slice(0, 8)} · 查看日志
-                                    </button>
-                                  ) : (
-                                    '—'
-                                  )}
-                                </td>
-                                <td>
-                                  {r.status === 'done' && (
-                                    <span className="pill pill-done">
-                                      <span className="dot" />
-                                      成功
-                                    </span>
-                                  )}
-                                  {r.status === 'running' && (
-                                    <span className="pill pill-run">
-                                      <span className="dot" />
-                                      运行中
-                                    </span>
-                                  )}
-                                  {r.status === 'blocked' && (
-                                    <span className="pill pill-blk">
-                                      <span className="dot" />
-                                      审批中
-                                    </span>
-                                  )}
-                                  {r.status === 'missed' && (
-                                    <span className="pill pill-blk">
-                                      <span className="dot" />
-                                      错过
-                                    </span>
-                                  )}
-                                  {r.status === 'error' && (
-                                    <span className="pill pill-err">
-                                      <span className="dot" />
-                                      失败
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                        {cached.total > cached.runs.length && (
-                          <button className="runs-more" onClick={() => void loadRuns(job.id, cached.total)}>
-                            查看全部 {cached.total} 期运行 →
-                          </button>
-                        )}
-                      </>
-                    )}
-                    <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                      <button
-                        className="btn btn-sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void runNow(job);
-                        }}
-                      >
-                        立即运行
-                      </button>
-                      <button
-                        className="btn btn-sm btn-quiet"
-                        disabled={job.status === 'running' || job.status === 'blocked'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setModalJob(job);
-                        }}
-                      >
-                        编辑
-                      </button>
-                      {(job.status === 'pending' || (job.kind === 'cron' && job.status !== 'canceled')) && (
-                        <button
-                          className="btn btn-sm btn-quiet"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void pauseOrCancel(job);
-                          }}
-                        >
-                          {job.kind === 'once' ? '取消' : '暂停'}
-                        </button>
-                      )}
-                      <button
-                        className="btn btn-sm btn-danger"
-                        style={{ marginLeft: 'auto' }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void remove(job);
-                        }}
-                      >
-                        删除
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        {ended.length > 0 && (
+          <>
+            <button className="crn-group" aria-expanded={endedOpen} onClick={() => setEndedOpen((v) => !v)}>
+              <span className="caret">▸</span>已结束的一次性任务 <span className="n">{ended.length}</span>
+            </button>
+            {endedOpen && ended.map(rowEl)}
+          </>
+        )}
       </div>
 
-      {modalJob && <JobModal job={modalJob} cwdOptions={cwdOptions} bots={bots} onClose={() => setModalJob(null)} onSaved={refresh} />}
+      {creating && <JobModal job="new" cwdOptions={cwdOptions} bots={bots} onClose={() => setCreating(false)} onSaved={refresh} />}
+
+      <CronDrawer
+        row={sel}
+        open={detailOpen && !!sel}
+        onClose={() => setDetailOpen(false)}
+        onChanged={refreshAll}
+        cwdOptions={cwdOptions}
+        bots={bots}
+        onReplay={(t) => void openReplay(t)}
+      />
 
       <Drawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        open={replayOpen}
+        onClose={closeReplay}
         title={replay?.title ?? '定时任务运行'}
         meta={
           replayMeta && (
@@ -896,10 +662,7 @@ export function Crons() {
         foot={
           <>
             {replayMeta && (
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => resumeToDispatch(replay?.title ?? '定时任务', replayMeta)}
-              >
+              <button className="btn btn-sm btn-primary" onClick={() => resumeToDispatch(replay?.title ?? sel?.name ?? '定时任务', replayMeta)}>
                 {replayMeta.status === 'blocked' ? '去处理审批' : replayMeta.dispatchId ? '接回此会话' : '续接此会话(--resume)'}
               </button>
             )}

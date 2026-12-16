@@ -1,0 +1,65 @@
+gui/501/com.lilith.pgame-dashboard = {
+	active count = 0
+	path = /Users/u/Library/LaunchAgents/com.lilith.pgame-dashboard.plist
+	type = LaunchAgent
+	state = not running
+
+	program = /bin/bash
+	arguments = {
+		/bin/bash
+		/Users/u/pgame-card-exchange/deploy/publish-dashboard.sh
+	}
+
+	working directory = /Users/u/pgame-card-exchange
+
+	stdout path = /Users/u/Library/Logs/pgame-bot/dashboard/publish.log
+	stderr path = /Users/u/Library/Logs/pgame-bot/dashboard/publish.log
+
+
+
+	domain = gui/501 [100004]
+	asid = 100004
+	minimum runtime = 10
+	exit timeout = 5
+	runs = 3
+	last exit code = 0
+
+	event triggers = {
+		com.lilith.pgame-dashboard.268435501 => {
+			keepalive = 0
+			service = com.lilith.pgame-dashboard
+			stream = com.apple.launchd.calendarinterval
+			monitor = com.apple.UserEventAgent-Aqua
+			descriptor = {
+				"Minute" => 0
+				"Hour" => 10
+			}
+		}
+	}
+
+	event channels = {
+		"com.apple.launchd.calendarinterval" = {
+			port = 0xb7f27
+			active = 0
+			managed = 1
+			reset = 0
+			hide = 0
+			watching = 1
+		}
+	}
+
+	spawn type = daemon (3)
+	jetsam priority = 40
+	jetsam memory limit (active) = (unlimited)
+	jetsam memory limit (inactive) = (unlimited)
+	jetsamproperties category = daemon
+	submitted job. ignore execute allowed
+	jetsam thread limit = 32
+	cpumon = default
+	probabilistic guard malloc policy = {
+		activation rate = 1/1000
+		sample rate = 1/0
+	}
+
+	properties = inferred program
+}

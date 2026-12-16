@@ -28,6 +28,13 @@ export const config = {
    * 不放项目目录是为了不污染 git 状态、不被同目录的后续会话继承。验收环境用环境变量指到别处以免与生产混放。
    */
   delegationsDir: process.env.XUANJI_DELEGATIONS_DIR ?? path.join(os.homedir(), '.xuanji', 'delegations'),
+  /**
+   * launchd 管理(铁律 2 例外⑤):只管这个目录里 label 含 launchdMatch 的 LaunchAgent。
+   * 测试 / 自测可把目录指到沙盒;备份放用户目录,dataDir 的契约是「可重建」而备份不可重建。
+   */
+  launchAgentsDir: process.env.XUANJI_LAUNCHAGENTS_DIR ?? path.join(os.homedir(), 'Library', 'LaunchAgents'),
+  launchdBackupDir: process.env.XUANJI_LAUNCHD_BACKUP_DIR ?? path.join(os.homedir(), '.xuanji', 'launchd-backup'),
+  launchdMatch: process.env.XUANJI_LAUNCHD_MATCH || 'lilith',
   /** 设为 off 可整体关闭委派(不注入工具、不识别点名) */
   delegateEnabled: process.env.XUANJI_DELEGATE !== 'off',
   /**
