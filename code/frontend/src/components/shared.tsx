@@ -1,5 +1,5 @@
 import { createContext, Fragment, memo, type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from 'react';
-import Markdown, { type Components, type Options as MarkdownOptions } from 'react-markdown';
+import Markdown, { defaultUrlTransform, type Components, type Options as MarkdownOptions } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api } from '@/api/client';
 import { cn, fullTime, msgClock, prCardText, projBg, projColor } from '@/lib/utils';
@@ -8,6 +8,7 @@ import { knownAgentIds } from '@/lib/delegate-agents';
 import type { SessionState } from '@/api/types';
 import { fenceBody, parse } from '@/lib/composer-code';
 import { scheduleIdle } from '@/lib/replay-mount';
+import { localHtmlUrlTransform, pathFromFileHref, rehypeLocalHtml } from '@/lib/local-html';
 
 // ---------- Markdown 渲染(统一出口) ----------
 
@@ -27,12 +28,19 @@ function externalHref(target: EventTarget | null): string | null {
   } catch {
     return null;
   }
+  if (url.protocol === 'file:') return url.href; // 本地 HTML(lib/local-html),由后端 open 兜底
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   if (url.origin === window.location.origin) return null; // 站内链接不接管
   return url.href;
 }
 
 function openExternal(href: string) {
+  // 浏览器不允许 http 页面打开 file://,一律交后端 `open <路径>` 用系统默认浏览器打开(仅限本机)
+  const local = pathFromFileHref(href);
+  if (local !== null) {
+    void api.openLocalHtml(local).catch(() => {});
+    return;
+  }
   if (['127.0.0.1', 'localhost'].includes(window.location.hostname)) {
     void api.openUrl(href).catch(() => {});
     return;
@@ -359,6 +367,10 @@ export const LazyMd = memo(function LazyMd({ children }: { children: string }) {
   return <div className="md-pending" ref={ref}>{children}</div>;
 });
 
+const MD_REMARK: MarkdownOptions['remarkPlugins'] = [remarkGfm, remarkTrimAutolink];
+const MD_REHYPE: MarkdownOptions['rehypePlugins'] = [rehypeLocalHtml];
+const mdUrlTransform = (url: string) => localHtmlUrlTransform(url, defaultUrlTransform);
+
 /** Claude 输出的 markdown 统一渲染:gfm(裸 URL 自动成链)+ 尾巴修剪 + 外链新窗口打开 */
 export const Md = memo(function Md({
   children,
@@ -369,7 +381,12 @@ export const Md = memo(function Md({
   rehypePlugins?: MarkdownOptions['rehypePlugins'];
 }) {
   return (
-    <Markdown remarkPlugins={[remarkGfm, remarkTrimAutolink]} rehypePlugins={rehypePlugins} components={MD_COMPONENTS}>
+    <Markdown
+      remarkPlugins={MD_REMARK}
+      rehypePlugins={rehypePlugins ? [rehypeLocalHtml, ...rehypePlugins] : MD_REHYPE}
+      urlTransform={mdUrlTransform}
+      components={MD_COMPONENTS}
+    >
       {children}
     </Markdown>
   );

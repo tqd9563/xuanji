@@ -10,6 +10,7 @@ import { setPluginEnabled } from '../adapters/plugins-cli.js';
 import { dashboard } from '../services/dashboard.js';
 import { canResume, endDispatchBySessionId, findDispatchBySessionId, sweepIdleDispatches, delegationDeps } from '../services/dispatch.js';
 import { resolveWorkdir } from '../services/paths.js';
+import { resolveLocalHtml } from '../services/local-html.js';
 import { readPrefs, writePrefs } from '../services/prefs.js';
 import { listViews } from '../services/delegate/delegate.js';
 import { delegateOverview, readDraft, runSelfTest } from '../services/delegate/admin.js';
@@ -507,6 +508,20 @@ export function createApi(
       return c.json({ ok: true });
     } catch (e) {
       return c.json({ error: `唤起系统浏览器失败: ${e instanceof Error ? e.message : String(e)}` }, 500);
+    }
+  });
+
+  /** 回答里的本地 HTML 路径(有无 file:// 前缀)点击兜底:浏览器不许 http 页面打开 file://,
+   *  由后端 `open <路径>` 交系统默认浏览器。只放行存在的 .html/.htm(见 services/local-html)。 */
+  api.post('/open-local-html', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const r = resolveLocalHtml(body.path);
+    if (!r.ok) return c.json({ error: r.error }, r.status);
+    try {
+      await execFileP('open', [r.path], { timeout: 10_000 });
+      return c.json({ ok: true, path: r.path });
+    } catch (e) {
+      return c.json({ error: `打开失败: ${e instanceof Error ? e.message : String(e)}` }, 500);
     }
   });
 
