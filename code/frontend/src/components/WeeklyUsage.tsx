@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { api } from '@/api/client';
 import type { WeeklyUsageReport, WeeklyUsageSample } from '@/api/types';
 import { usePoll } from '@/lib/hooks';
@@ -55,7 +55,8 @@ function useWidth<T extends HTMLElement>() {
   return [ref, w] as const;
 }
 
-export function WeeklyUsagePanel() {
+/** children:接在图例之下的同卡附属块(仪表盘用量区左卡放 7 日活动热力图,同属「按天的时间维度」) */
+export function WeeklyUsagePanel({ children }: { children?: ReactNode }) {
   const { data } = usePoll(api.weeklyUsage, 5 * 60_000);
   const [chartRef, chartW] = useWidth<HTMLDivElement>();
   const svgW = Math.max(0, chartW - 36); // .wk-chart 左右各 18px 内边距
@@ -131,6 +132,7 @@ export function WeeklyUsagePanel() {
         <span><i className="wk-lg-warn" />{WARN}% 官方警戒线</span>
         <span><i className="wk-lg-reset" />周窗口重置 · 每{fmtWd(anchor)} {fmtHm(anchor)}</span>
       </div>
+      {children}
     </div>
   );
 }

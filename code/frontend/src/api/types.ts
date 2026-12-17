@@ -195,8 +195,9 @@ export interface UsageReport {
   totalCostUsd: number;
   totalTokens: TokenTotals;
   /**
-   * 噪音(multica 侧)汇总:只给类别总量,用于「开发 vs multica」对比。
-   * scan = multica workspaces + narrate 叙述会话;biz-events = 业务事件抽取
+   * 自动化侧汇总:只给类别总量,用于「开发 vs 自动化」对比。
+   * scan = multica workspaces + narrate 叙述会话;biz-events = 业务事件抽取;
+   * xiezhi = 黑产挖掘;lark-bot = 飞书机器人;strategy-doc = 策略文档(etl pre-push 钩子)
    */
   noise: {
     costUsd: number;

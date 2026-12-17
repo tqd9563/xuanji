@@ -4,6 +4,13 @@ import path from 'node:path';
 const NOISE_CATEGORIES = [
   { key: 'scan', label: '扫描归因', patterns: [/multica[-/]workspaces/, /[-/.]narrate-cwd$/] },
   { key: 'biz-events', label: '业务事件', patterns: [/baize[-/]biz[-/]events$/] },
+  {
+    key: 'xiezhi',
+    label: '黑产挖掘',
+    patterns: [/state[-/]xiezhi[-/](llm-cwd|dig-cwd|replay)([-/]|$)/, /var[-/]folders[-/].*[-/]T[-/]tmp/],
+  },
+  { key: 'lark-bot', label: '飞书机器人', patterns: [/(feishu-claude|xiezhi-bot)[-/]sessions[-/]/] },
+  { key: 'strategy-doc', label: '策略文档', patterns: [/tmp[-/]strategy[-_]wt[-_]/] },
 ] as const;
 
 /** 全局配置。严格绑定 127.0.0.1(见 wiki/tech/stack.md 安全决策)。 */
@@ -45,6 +52,13 @@ export const config = {
    *   口径对齐 ~/antifraud_skills/baize/scripts/orchestrator/cost_report.py 的 Multica+Narrate 两行。
    * - biz-events(业务事件):baize-biz-events 夜间业务事件抽取(prompt 开头「业务事件抽取规则」),
    *   独立于 daily-scan run,单列一类。
+   * - xiezhi(黑产挖掘):xiezhi 的 `claude -p` 研判 / 改写调用(固定 cwd ~/.local/state/xiezhi/llm-cwd)
+   *   与深挖 / 回放快照(state/xiezhi/dig-cwd|replay/<run_id>/repo)。主规则带 `state` 前缀,
+   *   避免误伤开发 worktree `~/xiezhi-replay-xxx`;`/var/folders/…/T/tmp*` 兜住 xiezhi 改固定 cwd
+   *   之前的历史会话(TemporaryDirectory),也会收下其它脚本在系统临时目录跑的 `claude -p`。
+   * - lark-bot(飞书机器人):feishu-claude / xiezhi-bot 每个飞书会话一个工作目录。
+   * - strategy-doc(策略文档):lilith_offline_etl 本地 `.git/hooks/pre-push` 在
+   *   `mktemp -d /tmp/strategy_wt_XXXXXX` 里跑的策略分析;钩子不在仓库里,改模板名要同步本规则。
    */
   noiseCategories: NOISE_CATEGORIES,
   /** 扁平噪音规则:项目列表过滤等只关心「是不是噪音」的场景用它 */

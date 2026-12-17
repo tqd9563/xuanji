@@ -86,7 +86,7 @@ export interface UsageReport {
   totalTokens: { inOut: number; cacheRead: number };
   /**
    * 被噪音规则过滤掉的目录汇总,按 config.noiseCategories 分类
-   * (scan = multica workspaces + narrate;biz-events = 业务事件抽取)。
+   * (scan = multica workspaces + narrate;biz-events = 业务事件抽取;xiezhi = 黑产挖掘;lark-bot = 飞书机器人;strategy-doc = 策略文档)。
    * 只给类别总量不给项目明细:它是「非开发」对照组,进项目条形图会碾压真实开发项目的分辨率。
    */
   noise: {
@@ -127,7 +127,7 @@ export async function usageReport(
   }));
 
   for (const d of dirs) {
-    // 噪音目录不进项目明细,但按类别单独汇总,用于「开发 vs multica」对比
+    // 噪音目录不进项目明细,但按类别单独汇总,用于「开发 vs 自动化」对比
     const noiseCat = noiseCats[config.noiseCategories.findIndex((c) => c.patterns.some((re) => re.test(d)))];
     const isNoise = noiseCat !== undefined;
     const dir = path.join(root, d);
@@ -200,7 +200,9 @@ export async function usageReport(
       `${RANGE_LABEL[range]}(本地时区)有活动的 session jsonl,assistant usage 按 message.id 去重;` +
       'cost = in×P + cacheWrite×1.25P + cacheRead×0.1P + out×P(牌价常量,USD);' +
       'token 量 = in + out + cacheWrite(不含 cacheRead,与统计条同口径);' +
-      'multica 侧不进项目明细,按类计入对比总量:扫描归因 = workspaces + narrate(口径同 cost_report.py 的 Multica+Narrate 两行),业务事件 = baize-biz-events 抽取',
+      '自动化侧不进项目明细,按类计入对比总量:扫描归因 = workspaces + narrate(口径同 cost_report.py 的 Multica+Narrate 两行),' +
+      '业务事件 = baize-biz-events 抽取,黑产挖掘 = xiezhi claude -p(llm-cwd、深挖 / 回放快照 + 系统临时目录),' +
+      '飞书机器人 = feishu-claude / xiezhi-bot 会话,策略文档 = etl pre-push 钩子的策略分析',
     computedAt: Date.now(),
   };
   cache.set(range, { at: Date.now(), report });
@@ -304,7 +306,7 @@ export function bucketByHour(
 /**
  * 扫描 since 之后有活动的 session jsonl,按小时分桶会话成本。
  * 口径同 usageReport(牌价成本、message.id 去重、只扫项目目录顶层 jsonl);
- * 噪音目录(multica 等)按类别合并成一个「会话」,来源记为 cron。
+ * 噪音目录(自动化:multica、xiezhi、飞书机器人等)按类别合并成一个「会话」,项目记为「自动化」,来源记为 cron。
  */
 export async function hourlySessionCosts(
   since: number,
@@ -330,7 +332,7 @@ export async function hourlySessionCosts(
       if (!records.length) continue;
       const sessionId = path.basename(f, '.jsonl');
       const session: Omit<HourlySessionCost, 'costUsd'> = cat
-        ? { sessionId: `noise:${cat.key}`, title: cat.label, project: 'multica', source: 'cron' }
+        ? { sessionId: `noise:${cat.key}`, title: cat.label, project: '自动化', source: 'cron' }
         : {
             sessionId,
             title: titleOf?.(sessionId) || (await extractSessionTitle(full)) || sessionId.slice(0, 8),

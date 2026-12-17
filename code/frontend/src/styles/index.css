@@ -338,7 +338,9 @@ button.sb-item:hover { background: var(--hover); color: var(--ink); }
 .dash-strip { display: flex; gap: 24px; flex-wrap: wrap; padding: 12px 18px; font-size: 0.8125rem; color: var(--muted); margin-bottom: 16px; }
 .dash-strip b { color: var(--ink); font-weight: 600; }
 
-.dash-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: 16px; }
+/* 用量区按维度分两卡:左「什么时候烧」(Weekly + 7 日活动)3fr、右「谁在烧」(Token 用量)2fr,等高 */
+.usage-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: stretch; margin-bottom: 16px; }
+.usage-row > .panel { margin-bottom: 0; }
 
 .tl { list-style: none; }
 .tl li { display: flex; gap: 12px; padding: 9px 18px; border-bottom: 1px solid var(--line-soft); font-size: 0.8125rem; }
@@ -416,12 +418,16 @@ button.tok-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -
 .cmp-track { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--tint-muted); }
 .cmp-track .dev { background: var(--jade-dim); transition: width 200ms var(--ease); }
 .cmp-track .noise { transition: width 200ms var(--ease); }
-/* multica 两类任务共用中性灰系(不占状态色/模型色词汇),以纹理区分:
-   scan(扫描归因 = workspaces+narrate)= 斜纹;biz-events(业务事件)= 纯色浅一档 */
+/* 自动化各类共用中性灰系(不占状态色/模型色词汇),以纹理与明度区分:
+   scan(扫描归因)= -45° 斜纹;biz-events(业务事件)= 纯色 0.42;xiezhi(黑产挖掘)= +45° 反向斜纹;
+   lark-bot(飞书机器人)= 纯色 0.60;strategy-doc(策略文档)= 竖纹 */
 .cmp-track .noise-scan {
   background: repeating-linear-gradient(-45deg, oklch(0.34 0.012 110) 0 5px, oklch(0.28 0.010 110) 5px 10px);
 }
 .cmp-track .noise-biz-events { background: oklch(0.42 0.014 110); }
+.cmp-track .noise-xiezhi { background: repeating-linear-gradient(45deg, oklch(0.50 0.014 110) 0 5px, oklch(0.42 0.012 110) 5px 10px); }
+.cmp-track .noise-lark-bot { background: oklch(0.60 0.012 110); }
+.cmp-track .noise-strategy-doc { background: repeating-linear-gradient(90deg, oklch(0.56 0.012 110) 0 4px, oklch(0.47 0.010 110) 4px 8px); }
 .cmp-legend { display: flex; gap: 16px; margin-top: 6px; font-size: 0.6875rem; color: var(--muted); flex-wrap: wrap; }
 .cmp-legend span { display: flex; align-items: center; gap: 5px; }
 .cmp-legend b { color: var(--ink); font-family: var(--mono); font-weight: 500; }
@@ -429,6 +435,9 @@ button.tok-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -
 .cmp-legend .i-dev { background: var(--jade-dim); }
 .cmp-legend .i-noise-scan { background: repeating-linear-gradient(-45deg, oklch(0.34 0.012 110) 0 3px, oklch(0.28 0.010 110) 3px 6px); }
 .cmp-legend .i-noise-biz-events { background: oklch(0.42 0.014 110); }
+.cmp-legend .i-noise-xiezhi { background: repeating-linear-gradient(45deg, oklch(0.50 0.014 110) 0 3px, oklch(0.42 0.012 110) 3px 6px); }
+.cmp-legend .i-noise-lark-bot { background: oklch(0.60 0.012 110); }
+.cmp-legend .i-noise-strategy-doc { background: repeating-linear-gradient(90deg, oklch(0.56 0.012 110) 0 2px, oklch(0.47 0.010 110) 2px 4px); }
 
 /* token 四分量构成:纯文字不画条——cacheRead 量级常是其余三项之和的 20 倍,
    同一根线性条会把另外三段压成碎片,20× 的差距交给数字本身表达。
@@ -464,7 +473,6 @@ button.tok-row:focus-visible { outline: 2px solid var(--jade); outline-offset: -
 /* 最近活动拉通整栏:面板由 grid 拉伸到与右侧用量模块等高,列表吃掉剩余空间,超出内部滚动。
    可视区封顶 60vh——40 条全展开会把仪表盘拉到近三屏,而这是一块「扫一眼」的驾驶舱屏,
    要看更早的活动滚动即可,不该让下面的内容被推出视野。 */
-.dash-grid > .panel { display: flex; flex-direction: column; min-height: 0; }
 .tl-tall { flex: 1; min-height: 0; max-height: 60vh; overflow-y: auto; }
 
 /* ============ 项目 ============ */
@@ -2091,7 +2099,7 @@ body.wall-glass .modal.stg-modal { background: var(--surface-opaque); }
   /* 侧栏在此断点转为吸顶横条(同为 z-sticky),状态栏再吸顶就会与它抢同一条位置并互相压盖,
      故此处退回普通流:仍在主区顶部,只是随页面滚走 */
   .statusbar { position: static; padding: 0 16px; margin: 0 -16px 8px; }
-  .dash-now, .dash-grid, .rv-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash-now, .usage-row, .rv-grid { grid-template-columns: minmax(0, 1fr); }
   .board { grid-template-columns: repeat(4, 272px); height: auto; }
   /* 窄屏改为整页滚动:外壳不再锁视口高,看板恢复内容高度 */
   .board-wrap { display: block; height: auto; min-height: 0; }

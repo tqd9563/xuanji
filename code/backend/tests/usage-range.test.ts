@@ -173,3 +173,60 @@ describe('usageReport 窗口与 multica 对比桶', () => {
     expect(w1.totalCostUsd).toBeGreaterThan(t1.totalCostUsd);
   });
 });
+
+describe('自动化分类:黑产挖掘 / 飞书机器人 / 策略文档', () => {
+  // 编码目录名(~/.claude/projects 下)与解码后的真实路径都要能命中——项目列表等处拿解码路径匹配
+  const CASES: { key: string; encoded: string; decoded: string }[] = [
+    { key: 'xiezhi', encoded: '-private-var-folders-tx-kz78-yj95v7313zf76bkgrn40000gn-T-tmpavxn1sau', decoded: '/private/var/folders/tx/kz78_yj95v7313zf76bkgrn40000gn/T/tmpavxn1sau' },
+    // 临时目录名含 '_',编码后末段只剩一截(仪表盘上显示成「6」)
+    { key: 'xiezhi', encoded: '-private-var-folders-tx-kz78-yj95v7313zf76bkgrn40000gn-T-tmpf27q7f-6', decoded: '/private/var/folders/tx/kz78_yj95v7313zf76bkgrn40000gn/T/tmpf27q7f_6' },
+    { key: 'xiezhi', encoded: '-Users-me--local-state-xiezhi-llm-cwd', decoded: '/Users/me/.local/state/xiezhi/llm-cwd' },
+    { key: 'xiezhi', encoded: '-Users-me--local-state-xiezhi-dig-cwd-10043-2026-12-01-ab12-1217-repo', decoded: '/Users/me/.local/state/xiezhi/dig-cwd/10043_2026-12-01_ab12_1217/repo' },
+    { key: 'xiezhi', encoded: '-Users-me--local-state-xiezhi-replay-10043-2026-11-01-9147d716-repo', decoded: '/Users/me/.local/state/xiezhi/replay/10043_2026-11-01_9147d716/repo' },
+    { key: 'lark-bot', encoded: '-Users-me-Library-Application-Support-feishu-claude-sessions-chat-oc-ff8e-be12d13a', decoded: '/Users/me/Library/Application Support/feishu-claude/sessions/chat_oc_ff8e/be12d13a' },
+    { key: 'lark-bot', encoded: '-Users-me-Library-Application-Support-xiezhi-bot-sessions-chat-oc-0eaf-d64215bc', decoded: '/Users/me/Library/Application Support/xiezhi-bot/sessions/chat_oc_0eaf/d64215bc' },
+    { key: 'strategy-doc', encoded: '-private-tmp-strategy-wt-5aq5lD', decoded: '/private/tmp/strategy_wt_5aq5lD' },
+  ];
+  // 反例:真实开发目录,不能被误判成自动化
+  const DEV = [
+    '-Users-me-xiezhi', // xiezhi 仓库本体
+    '-Users-me-xiezhi-replay-fix', // R6 命名的开发 worktree,末段像 replay
+    '-Users-me-T-tmpfoo', // 含 -T-tmp 但不在 /var/folders 下
+    '-Users-me-feishu-claude', // feishu-claude 项目本身(不是会话目录)
+    '-Users-me-PycharmProjects-lilith-offline-etl',
+  ];
+  const keyOf = async (s: string) => {
+    const { config } = await import('../src/config.js');
+    return config.noiseCategories.find((c) => c.patterns.some((re) => re.test(s)))?.key;
+  };
+
+  it('编码目录名与解码路径都归到对应类别', async () => {
+    for (const c of CASES) {
+      expect(await keyOf(c.encoded), c.encoded).toBe(c.key);
+      expect(await keyOf(c.decoded), c.decoded).toBe(c.key);
+    }
+  });
+
+  it('开发目录不被误判', async () => {
+    for (const d of DEV) expect(await keyOf(d), d).toBeUndefined();
+  });
+
+  it('自动化目录不进项目明细,金额计入各自类别', async () => {
+    usage.invalidateUsageCache();
+    const now = Date.now();
+    CASES.forEach((c, i) =>
+      writeSession(c.encoded, `aaaa000${i}-0000-0000-0000-00000000auto`, [rec(now, `msg-auto-${i}`, { out: 10_000 * (i + 1) })]),
+    );
+    writeSession('-Users-me-xiezhi-replay-fix', 'bbbb0000-0000-0000-0000-0000000000dev', [rec(now, 'msg-dev-wt', { out: 1000 })]);
+    const r = await usage.usageReport('today');
+    for (const c of CASES) expect(r.projects.some((p) => p.dir === c.encoded), c.encoded).toBe(false);
+    expect(r.projects.some((p) => p.dir === '-Users-me-xiezhi-replay-fix')).toBe(true);
+    const sum = (key: string) =>
+      CASES.map((c, i) => (c.key === key ? 10_000 * (i + 1) : 0)).reduce((a, b) => a + b, 0);
+    for (const key of ['xiezhi', 'lark-bot', 'strategy-doc']) {
+      const cat = r.noise.categories.find((c) => c.key === key)!;
+      expect(cat.tokens.inOut, key).toBe(sum(key));
+    }
+    expect(r.noise.categories.map((c) => c.label)).toEqual(['扫描归因', '业务事件', '黑产挖掘', '飞书机器人', '策略文档']);
+  });
+});
