@@ -214,25 +214,27 @@ export function Dashboard({ onGoSession }: { onGoSession: (sessionId: string) =>
         </span>
       </div>
 
-      {/* Weekly 用量曲线:统计条之下的通栏——「这周额度按什么节奏在烧」,与下方「谁在烧」的 Token 用量互为两面 */}
-      <WeeklyUsagePanel />
+      {/* 用量区:按维度分两卡(获批原型 wiki/design/prototype-usage-automation.html 方案 A)——
+          左卡「什么时候烧」= Weekly 曲线 + 7 日活动热力图(都是按天的时间维度),右卡「谁在烧」= Token 用量 */}
+      <div className="usage-row">
+        <WeeklyUsagePanel>
+          <HeatBlock heat={data.heat} maxHeat={maxHeat} dayLabels={dayLabels} />
+        </WeeklyUsagePanel>
+        <UsagePanel today={data.usage} />
+      </div>
 
-      {/* 左「最近活动」拉通整栏,右「Token 用量」把成本条形图与 7 日热力图合成一个模块——
-          两者是同一个问题的两个视角(谁在烧 / 什么时候烧),分开放要来回扫视 */}
-      <div className="dash-grid">
-        <div className="panel">
-          <div className="panel-head"><h2>最近活动</h2><span className="sub">来自 history.jsonl</span></div>
-          <ul className="tl tl-tall">
-            {data.timeline.slice(0, TIMELINE_N).map((t, i) => (
-              <li key={i}>
-                <span className="t">{clock(t.time)}</span>
-                <span className="proj" style={{ color: projColor(t.project) }}>{t.project}</span>
-                <span className="msg">{t.message}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <UsagePanel today={data.usage} heat={data.heat} maxHeat={maxHeat} dayLabels={dayLabels} />
+      {/* 最近活动:原与 Token 用量并排,用量区按维度重排后沉底独占通栏,内容与样式不动 */}
+      <div className="panel dash-activity">
+        <div className="panel-head"><h2>最近活动</h2><span className="sub">来自 history.jsonl</span></div>
+        <ul className="tl tl-tall">
+          {data.timeline.slice(0, TIMELINE_N).map((t, i) => (
+            <li key={i}>
+              <span className="t">{clock(t.time)}</span>
+              <span className="proj" style={{ color: projColor(t.project) }}>{t.project}</span>
+              <span className="msg">{t.message}</span>
+            </li>
+          ))}
+        </ul>
       </div>
     </>
   );
@@ -280,17 +282,16 @@ function CompNums({ comp, className = 'comp-nums' }: { comp: TokenComp; classNam
   );
 }
 
-function UsagePanel({
-  today,
-  heat,
-  maxHeat,
-  dayLabels,
-}: {
-  today: UsageReport;
-  heat: { project: string; days: number[] }[];
-  maxHeat: number;
-  dayLabels: { short: string; full: string }[];
-}) {
+/** 对比条图例的来源说明(悬停);key 与后端 config.noiseCategories 一一对应 */
+const NOISE_HINT: Record<string, string> = {
+  scan: 'multica workspaces + narrate 叙述会话',
+  'biz-events': 'baize-biz-events 业务事件抽取',
+  xiezhi: 'xiezhi 黑产挖掘:研判 / 改写的 claude -p 调用 + 深挖会话',
+  'lark-bot': 'feishu-claude、xiezhi-bot 机器人会话',
+  'strategy-doc': 'lilith_offline_etl pre-push 钩子的策略分析会话',
+};
+
+function UsagePanel({ today }: { today: UsageReport }) {
   const [range, setRange] = useState<UsageRange>('today');
   const [unit, setUnit] = useState<Unit>('cost');
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -315,7 +316,7 @@ function UsagePanel({
 
   const dev = { totalCostUsd: usage.totalCostUsd, totalTokens: usage.totalTokens };
   const noise = { totalCostUsd: usage.noise.costUsd, totalTokens: usage.noise.tokens };
-  // multica 侧按类别分段:scan(workspaces+narrate)与 biz-events 是两种任务,条上分段 + 图例带数值
+  // 自动化侧按类别分段(扫描归因 / 业务事件 / 黑产挖掘 / 飞书机器人 / 策略文档),条上分段 + 图例带数值
   const cats = usage.noise.categories.map((c) => ({
     ...c,
     v: unit === 'cost' ? c.costUsd : c.tokens.inOut,
@@ -363,10 +364,10 @@ function UsagePanel({
         </span>
       </div>
 
-      {/* 开发 vs multica 对比:multica 只在这条总览里出现,进项目条形图会碾压真实开发项目的分辨率 */}
+      {/* 开发 vs 自动化对比:自动化只在这条总览里出现,进项目条形图会碾压真实开发项目的分辨率 */}
       <div className={`cmp ${pending ? 'pending' : ''}`}>
         <div className="cmp-head">
-          开发 <b>{fmtValue(devV, unit)}</b> vs multica <b>{fmtValue(noiseV, unit)}</b>
+          开发 <b>{fmtValue(devV, unit)}</b> vs 自动化 <b>{fmtValue(noiseV, unit)}</b>
           <span className="pct">开发占 {devPct}%</span>
         </div>
         <div
@@ -386,9 +387,9 @@ function UsagePanel({
         </div>
         <div className="cmp-legend">
           <span><i className="i-dev" />开发项目</span>
-          {/* 图例直接带数值:两类 multica 的量级差一眼可比,不用去悬停里翻 */}
+          {/* 图例直接带数值:各类自动化的量级差一眼可比,不用去悬停里翻 */}
           {cats.map((c) => (
-            <span key={c.key} title={c.key === 'scan' ? 'multica workspaces + narrate 叙述会话' : 'baize-biz-events 业务事件抽取'}>
+            <span key={c.key} title={NOISE_HINT[c.key] ?? c.label}>
               <i className={`i-noise-${c.key}`} />
               {c.label} <b>{fmtValue(c.v, unit)}</b>
             </span>
@@ -440,30 +441,6 @@ function UsagePanel({
         ))}
       </div>
 
-      {/* 7 日活动:与上方条形图同属「用量」视角,故并入同一模块;它天然是 7 日口径,不随时间切换变化 */}
-      <div className="usage-divide">
-        <div className="cap"><h3>7 日活动</h3><span>按项目 · 每日 prompt 数</span></div>
-        <div className="heat">
-          {heat.map((row) => (
-            <div className="heat-row" key={row.project}>
-              <span className="lbl">{row.project}</span>
-              {row.days.map((v, i) => (
-                <div
-                  key={i}
-                  className="heat-cell"
-                  title={`${dayLabels[i]!.full} · ${v} 条 prompt`}
-                  style={v ? { background: `color-mix(in oklab, var(--jade) ${18 + Math.round((v / maxHeat) * 72)}%, var(--surface-2))` } : undefined}
-                />
-              ))}
-            </div>
-          ))}
-          <div className="heat-days">
-            <span />
-            {dayLabels.map((d, i) => <span key={i} title={d.full}>{d.short}</span>)}
-          </div>
-        </div>
-      </div>
-
       <div className="usage-divide usage-foot">
         <span className="tok-legend">
           {['fable', 'opus', 'sonnet'].map((m) => (
@@ -505,4 +482,40 @@ function UsageBar({ usage, max, unit }: { usage: ProjectUsage | SessionUsage; ma
 
 export function lastActive(ts: number | null) {
   return timeAgo(ts);
+}
+
+/** 7 日活动热力图:天然是 7 日口径、不随 Token 用量的时间切换变化;挂在 Weekly 卡里与曲线同属时间维度 */
+function HeatBlock({
+  heat,
+  maxHeat,
+  dayLabels,
+}: {
+  heat: { project: string; days: number[] }[];
+  maxHeat: number;
+  dayLabels: { short: string; full: string }[];
+}) {
+  return (
+    <div className="usage-divide">
+      <div className="cap"><h3>7 日活动</h3><span>按项目 · 每日 prompt 数</span></div>
+      <div className="heat">
+        {heat.map((row) => (
+          <div className="heat-row" key={row.project}>
+            <span className="lbl">{row.project}</span>
+            {row.days.map((v, i) => (
+              <div
+                key={i}
+                className="heat-cell"
+                title={`${dayLabels[i]!.full} · ${v} 条 prompt`}
+                style={v ? { background: `color-mix(in oklab, var(--jade) ${18 + Math.round((v / maxHeat) * 72)}%, var(--surface-2))` } : undefined}
+              />
+            ))}
+          </div>
+        ))}
+        <div className="heat-days">
+          <span />
+          {dayLabels.map((d, i) => <span key={i} title={d.full}>{d.short}</span>)}
+        </div>
+      </div>
+    </div>
+  );
 }
