@@ -19,6 +19,7 @@ import type {
   Prompt,
   UsageRange,
   UsageReport,
+  WeeklyUsageReport,
   WeeklyDraft,
   WeeklyReview,
   WorklogCard,
@@ -134,6 +135,7 @@ export const api = {
     return get<{ cards: WorklogCard[] }>(`/api/worklog${qs ? `?${qs}` : ''}`);
   },
   usage: (range: UsageRange = 'today') => get<UsageReport>(`/api/usage?range=${range}`),
+  weeklyUsage: () => get<WeeklyUsageReport>('/api/weekly-usage'),
   // ---------- 待办 ----------
   todos: () => get<{ todos: Todo[] }>('/api/todos'),
   /** cwd 传绝对路径(界面已选好)或短名(外部脚本手打),后端统一宽松匹配 */

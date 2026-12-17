@@ -27,6 +27,7 @@ import { buildSlashCatalog, rememberSlashCatalog, withUsage, type SlashCmdInfo }
 import { normalizeModelCatalog, rememberModelCatalog } from './models.js';
 import { SessionDelegation, delegateToolDescription, type DelegateDeps, type DelegationView } from './delegate/delegate.js';
 import { SCENE_IDS } from './delegate/scenes.js';
+import { reportUsageSnapshot } from './weekly-usage.js';
 
 // ---------- 委派(外部 agent) ----------
 
@@ -793,6 +794,7 @@ export class DispatchSession {
     void q
       .usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET()
       .then((u) => {
+        reportUsageSnapshot(u); // Weekly 用量曲线顺带采样(节流落库)
         const rl = u.rate_limits;
         if (!u.rate_limits_available || !rl) return;
         const w = rl.seven_day;

@@ -9,7 +9,7 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { desc, eq } from 'drizzle-orm';
-import type { Memory, Prompt, RunbookRun, RunbookTemplate, ScheduledJob, ScheduledRun, Todo, WeeklyDraft } from '../types.js';
+import type { Memory, Prompt, RunbookRun, RunbookTemplate, ScheduledJob, ScheduledRun, Todo, WeeklyDraft, WeeklyUsageSample } from '../types.js';
 
 export const metaTable = sqliteTable('meta', {
   key: text('key').primaryKey(),
@@ -435,6 +435,12 @@ export class Storage {
       CREATE TABLE IF NOT EXISTS launchd_aliases (
         label TEXT PRIMARY KEY, alias TEXT NOT NULL, updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS weekly_usage_samples (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL,
+        all_pct REAL NOT NULL, resets_at INTEGER,
+        model_name TEXT, model_pct REAL, source TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_weekly_usage_ts ON weekly_usage_samples(ts);
       CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
         name, description, body, project, type UNINDEXED, file UNINDEXED,
         tokenize = 'trigram'
@@ -919,6 +925,49 @@ export class Storage {
 
   deletePrompt(id: number) {
     this.orm.delete(promptsTable).where(eq(promptsTable.id, id)).run();
+  }
+
+  // ---------- Weekly 用量采样(自有数据:claude.ai 官方周额度利用率的时间序列) ----------
+
+  insertWeeklySample(row: WeeklyUsageSample) {
+    this.sqlite
+      .prepare(
+        'INSERT INTO weekly_usage_samples (ts, all_pct, resets_at, model_name, model_pct, source) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(row.ts, row.all, row.resetsAt ?? null, row.modelName ?? null, row.modelPct ?? null, row.source);
+  }
+
+  listWeeklySamples(sinceMs: number): WeeklyUsageSample[] {
+    const rows = this.sqlite
+      .prepare(
+        'SELECT ts, all_pct, resets_at, model_name, model_pct, source FROM weekly_usage_samples WHERE ts >= ? ORDER BY ts ASC',
+      )
+      .all(sinceMs) as { ts: number; all_pct: number; resets_at: number | null; model_name: string | null; model_pct: number | null; source: string }[];
+    return rows.map((r) => ({
+      ts: r.ts,
+      all: r.all_pct,
+      resetsAt: r.resets_at ?? undefined,
+      modelName: r.model_name ?? undefined,
+      modelPct: r.model_pct ?? undefined,
+      source: r.source as WeeklyUsageSample['source'],
+    }));
+  }
+
+  lastWeeklySampleAt(): number | null {
+    const row = this.sqlite.prepare('SELECT MAX(ts) AS ts FROM weekly_usage_samples').get() as { ts: number | null };
+    return row.ts;
+  }
+
+  pruneWeeklySamples(beforeMs: number): number {
+    return this.sqlite.prepare('DELETE FROM weekly_usage_samples WHERE ts < ?').run(beforeMs).changes;
+  }
+
+  /** 定时任务跑出来的会话(用于给用量来源打「定时」标签) */
+  scheduledSessionIds(): Set<string> {
+    const rows = this.sqlite
+      .prepare('SELECT DISTINCT session_id AS id FROM scheduled_runs WHERE session_id IS NOT NULL')
+      .all() as { id: string }[];
+    return new Set(rows.map((r) => r.id));
   }
 
   getMeta(key: string): string | null {
