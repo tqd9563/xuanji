@@ -383,6 +383,13 @@ export class DispatchSession {
       // 工具调用的硬上限取「设置里能选的最长超时(30 分钟)再多一分钟」:让委派自己先超时、带着已产出的部分体面返回。
       // 这个值在子进程起来时就定死,所以不能跟着设置现读。
       timeout: 31 * 60_000,
+      /**
+       * 必须常驻加载,不能躲在 tool search 后面(2026-12-17 生产事故):开了 tool search 时 MCP 工具默认延迟加载,
+       * 模型只看得到一个名字,看不到说明里「@名字 = 用这个工具」的约定。用户点名 @gemini 后,模型把它当成
+       * 终端会话名去 ListAgents、又当成命令去 Bash 跑 `which gemini`,最后回复「本机没装 gemini」,工具一次都没调。
+       * 代价是说明常驻上下文(约 1K token,走提示缓存)。
+       */
+      alwaysLoad: true,
       tools: [
         tool(
           'delegate',
