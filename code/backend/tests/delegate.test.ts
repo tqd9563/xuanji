@@ -566,3 +566,20 @@ describe('守卫:自动触发的消息必须标明来源', () => {
     for (const s of sends) expect(s).toContain('auto: true');
   });
 });
+
+describe('守卫:委派工具常驻加载', () => {
+  // 2026-12-17 生产事故:工具躲在 tool search 后面时,模型看不到「@名字 = 用这个工具」的说明,
+  // 把 @gemini 当终端会话名去 ListAgents、又在 Bash 里跑 which gemini,一次都没调委派工具
+  it('dispatch.ts 注册委派 MCP 服务时带 alwaysLoad: true', () => {
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'services', 'dispatch.ts'), 'utf8');
+    const block = src.slice(src.indexOf("name: 'xuanji'"), src.indexOf("tool(\n          'delegate'"));
+    expect(block).toMatch(/alwaysLoad: true/);
+  });
+
+  it('工具说明里写明 @名字 不是终端会话也不是 shell 命令', async () => {
+    const { delegateToolDescription } = await import('../src/services/delegate/delegate.js');
+    const d = delegateToolDescription([{ id: 'gemini', label: 'Gemini' }], 2);
+    expect(d).toContain('不要用 ListAgents');
+    expect(d).toContain('Bash');
+  });
+});
