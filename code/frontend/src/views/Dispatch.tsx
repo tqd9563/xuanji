@@ -25,7 +25,7 @@ import { isBtwText, parseBtw, pinText } from '@/lib/btw';
 import { useRunbook } from '@/lib/runbook';
 import { noteContentShown } from '@/lib/jank';
 import { insertFence, isInFence, parse, wrapInline } from '@/lib/composer-code';
-import { completionName, nameParts, slashQuery, splitCommand, type SlashCmd, type SlashCmdInfo } from '@/lib/slash';
+import { completionName, nameParts, onSkillsChanged, slashQuery, splitCommand, type SlashCmd, type SlashCmdInfo } from '@/lib/slash';
 import { buildSlashRows, firstLine, onPromptsChanged, pinnedChips, promptQuery, resolvePromptBody, selectableRows, visiblePrompts, type SlashRow } from '@/lib/prompts';
 import type { ClosedSession, Prompt, ReplayEvent, SideQuestion } from '@/api/types';
 
@@ -428,17 +428,20 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
   const pinMax = promptsData?.pinMax ?? 4;
   /** 空输入框那一行 chip:钉选的按次数取前 pinMax 条 */
   const pinnedPrompts = useMemo(() => pinnedChips(prompts, promptCwd, pinMax), [prompts, promptCwd, pinMax]);
-  /** 会话尚未报告目录时的兜底(最近一次某个会话报过的那份),只在挂载时取一次 */
+  /** 会话尚未报告目录时的兜底(最近一次某个会话报过的那份):挂载时取一次,技能启停后重取 */
   const [fallbackCmds, setFallbackCmds] = useState<SlashCmdInfo[]>([]);
   const [fallbackUses, setFallbackUses] = useState<Record<string, number>>({});
   useEffect(() => {
-    void api
-      .slashCommands()
-      .then((r) => {
-        setFallbackCmds(r.cmds);
-        if (r.uses) setFallbackUses(r.uses);
-      })
-      .catch(() => {});
+    const load = () =>
+      void api
+        .slashCommands()
+        .then((r) => {
+          setFallbackCmds(r.cmds);
+          if (r.uses) setFallbackUses(r.uses);
+        })
+        .catch(() => {});
+    load();
+    return onSkillsChanged(load);
   }, []);
   /** 候选全表:璇玑内置在前,CLI 技能在后;同名以内置为准(如 /wrapup 走自家收口提示词) */
   const allCmds = useMemo<SlashCmd[]>(() => {

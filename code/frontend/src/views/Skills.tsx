@@ -6,6 +6,7 @@ import { Drawer, Empty, Tag, confirmBox, toast } from '@/components/shared';
 import { Input } from '@/components/ui/input';
 import { useLocalPrefs } from '@/lib/prefs';
 import { matchKey } from '@/lib/keymap';
+import { notifySkillsChanged } from '@/lib/slash';
 
 type Filter = 'all' | 'on' | 'off' | 'plugin';
 /** 统计窗口(天),与后端 USAGE_WINDOWS 对齐 */
@@ -89,6 +90,7 @@ export function Skills() {
       await api.toggleSkill(s.name, !s.enabled);
       toast(`已${action} ${s.name}`);
       refresh();
+      notifySkillsChanged();
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e));
     }
@@ -106,6 +108,7 @@ export function Skills() {
       await api.togglePlugin(p.id, !p.enabled);
       toast(`已${action}插件 ${p.name} · ${n} 个技能,新会话生效`);
       refresh();
+      notifySkillsChanged();
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e));
     }

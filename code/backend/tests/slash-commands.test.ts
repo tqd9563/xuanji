@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { buildSlashCatalog, cachedSlashCatalog, rememberSlashCatalog } from '../src/services/slash-commands.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  buildSlashCatalog,
+  cachedSlashCatalog,
+  reconcileSlashCatalog,
+  rememberSlashCatalog,
+  resetSlashCatalogForTest,
+} from '../src/services/slash-commands.js';
 
 /**
  * 斜杠命令目录(派发输入框联想面板的数据源)。
@@ -59,5 +65,57 @@ describe('跨会话兜底目录', () => {
 
   it('兜底目录恒标 fresh:false —— 权威列表只来自本会话的 ws commands 事件', () => {
     expect(cachedSlashCatalog().fresh).toBe(false);
+  });
+});
+
+/**
+ * 技能启停后修正兜底目录(2026-12-21):技能页启用 work-review-summary 后新开派发页,
+ * 会话还没建立时面板用的是启用前某会话报的旧目录,输 `/` 找不到它、刷新也没用。
+ */
+describe('reconcileSlashCatalog', () => {
+  const skill = (name: string, enabled: boolean, extra: Partial<{ userInvocable: boolean }> = {}) => ({
+    name,
+    description: `${name} 的\n描述`,
+    enabled,
+    ...extra,
+  });
+  const names = () => cachedSlashCatalog().cmds.map((c) => c.name);
+
+  beforeEach(() => {
+    resetSlashCatalogForTest();
+    rememberSlashCatalog(buildSlashCatalog([{ name: 'wrapup' }, { name: 'caveman' }, { name: 'model' }]));
+  });
+
+  it('第一次只建基线,不动目录', () => {
+    reconcileSlashCatalog([skill('wrapup', true), skill('work-review-summary', false)]);
+    expect(names()).toEqual(['caveman', 'model', 'wrapup']);
+  });
+
+  it('启用翻转:补进目录,描述压成单行', () => {
+    reconcileSlashCatalog([skill('wrapup', true), skill('work-review-summary', false)]);
+    reconcileSlashCatalog([skill('wrapup', true), skill('work-review-summary', true)]);
+    expect(names()).toEqual(['caveman', 'model', 'work-review-summary', 'wrapup']);
+    expect(cachedSlashCatalog().cmds.find((c) => c.name === 'work-review-summary')?.desc).toBe(
+      'work-review-summary 的 描述',
+    );
+  });
+
+  it('停用翻转与技能消失:从目录移除;CLI 内置命令(不在技能里)不受影响', () => {
+    reconcileSlashCatalog([skill('wrapup', true), skill('caveman', true)]);
+    reconcileSlashCatalog([skill('wrapup', false)]);
+    expect(names()).toEqual(['model']);
+  });
+
+  it('只看翻转:一直启用却不在目录里的技能(CLI 没报)不补', () => {
+    reconcileSlashCatalog([skill('hidden', true), skill('x', false)]);
+    reconcileSlashCatalog([skill('hidden', true), skill('x', true)]);
+    expect(names()).not.toContain('hidden');
+    expect(names()).toContain('x');
+  });
+
+  it('user-invocable:false 的技能启用后也不进面板', () => {
+    reconcileSlashCatalog([skill('bg', false, { userInvocable: false })]);
+    reconcileSlashCatalog([skill('bg', true, { userInvocable: false })]);
+    expect(names()).not.toContain('bg');
   });
 });

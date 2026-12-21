@@ -17,7 +17,7 @@ import { delegateOverview, readDraft, runSelfTest } from '../services/delegate/a
 import { appendJank, readJank, sanitizeJank } from '../services/client-jank.js';
 import { listProjects } from '../services/projects.js';
 import { closedSessions, sessionsBoard, sessionReplay, usageNameResolver } from '../services/sessions.js';
-import { invalidateSkillsCache, listSkills } from '../services/skills.js';
+import { listSkills, syncSlashCatalogWithSkills } from '../services/skills.js';
 import { DAILY_SPAN, lastScanTime, skillDailySeries, USAGE_CALIBER } from '../services/skill-usage.js';
 import { listMemories, searchMemories, writeMemory } from '../services/memories.js';
 import { MemoryEditError, deleteMemory, listTrash, memoryDetail, restoreMemory, updateMemory } from '../services/memory-edit.js';
@@ -537,7 +537,8 @@ export function createApi(
     if (typeof body.enable !== 'boolean') return c.json({ error: '需要 enable: boolean' }, 400);
     const r = await moveSkill(config.claudeDir, c.req.param('name'), body.enable);
     if (!r.ok) return c.json({ error: r.error }, 409);
-    invalidateSkillsCache();
+    // 同步修正斜杠命令兜底目录,接口返回时新派发页重拉即可见(不等 watcher 的 500ms 防抖)
+    await syncSlashCatalogWithSkills().catch(() => {});
     return c.json({ ok: true });
   });
 
@@ -552,7 +553,8 @@ export function createApi(
     if (!installed.some((p) => p.info.id === id)) return c.json({ error: `未安装的插件:${id}` }, 404);
     const r = await setPluginEnabled(config.claudeDir, id, body.enable);
     if (!r.ok) return c.json({ error: r.error }, 409);
-    invalidateSkillsCache();
+    // 同步修正斜杠命令兜底目录,接口返回时新派发页重拉即可见(不等 watcher 的 500ms 防抖)
+    await syncSlashCatalogWithSkills().catch(() => {});
     return c.json({ ok: true });
   });
 

@@ -119,6 +119,47 @@ export function rememberSlashCatalog(cmds: SlashCmdInfo[]): void {
   if (cmds.length) lastCatalog = cmds;
 }
 
+/** 磁盘技能状态的最小形状(services/skills 的 Skill 满足它) */
+export type SkillToggleState = { name: string; description: string; enabled: boolean; userInvocable?: boolean };
+
+/** 上一次看到的磁盘技能启用态(name → enabled);null = 还没建立基线 */
+let skillBaseline: Map<string, boolean> | null = null;
+
+/**
+ * 技能启停后修正兜底目录。兜底目录是「最近一次某会话启动时」CLI 报的那份,
+ * 在技能页启用/停用之后、下一个会话启动之前,它不会自己变 —— 新派发页于是找不到
+ * 刚启用的技能(或还能联想出刚停用的)。
+ *
+ * 只按「与上次快照相比启用态翻转/新增/消失了的技能」增删,不拿磁盘全量去覆盖:
+ * CLI 会出于各种原因不报某些技能(user-invocable:false、解析失败等),以全量覆盖会补出用不了的命令。
+ * 第一次调用只建基线。会话真列表到达时仍整份替换,这里只是过渡期的近似。
+ */
+export function reconcileSlashCatalog(skills: readonly SkillToggleState[]): void {
+  const now = new Map(skills.map((s) => [s.name, s.enabled] as const));
+  const prev = skillBaseline;
+  skillBaseline = now;
+  if (!prev || !lastCatalog.length) return;
+  const drop = new Set<string>();
+  const add: SlashCmdInfo[] = [];
+  for (const s of skills) {
+    const was = prev.get(s.name);
+    if (was === s.enabled) continue;
+    if (!s.enabled) drop.add(s.name);
+    else if (s.userInvocable !== false && !lastCatalog.some((c) => c.name === s.name)) {
+      add.push({ name: s.name, desc: s.description.replace(/\s+/g, ' ').trim(), arg: '', uses: 0 });
+    }
+  }
+  for (const [name, was] of prev) if (was && !now.has(name)) drop.add(name);
+  if (!drop.size && !add.length) return;
+  lastCatalog = [...lastCatalog.filter((c) => !drop.has(c.name)), ...add].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** 仅测试用:清空进程内状态 */
+export function resetSlashCatalogForTest(): void {
+  lastCatalog = [];
+  skillBaseline = null;
+}
+
 /** 兜底目录;`fresh` 为 false 表示这是别的会话留下的缓存,调用方可据此提示 */
 export function cachedSlashCatalog(): { cmds: SlashCmdInfo[]; fresh: boolean } {
   return { cmds: lastCatalog, fresh: false };
