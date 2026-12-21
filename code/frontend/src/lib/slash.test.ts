@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { completionName, filterCmds, nameParts, slashQuery, splitCommand, type SlashCmd } from './slash';
 
 const cmd = (name: string, kind: SlashCmd['kind'] = 'skill'): SlashCmd => ({ name, desc: '', arg: '', kind });
@@ -119,5 +119,20 @@ describe('nameParts', () => {
   it('空查询或未命中时整串当作未高亮部分', () => {
     expect(nameParts('baize', '')).toEqual({ before: 'baize', hit: '', after: '' });
     expect(nameParts('baize', 'zz')).toEqual({ before: 'baize', hit: '', after: '' });
+  });
+});
+
+describe('技能变更广播', () => {
+  it('notifySkillsChanged 触发订阅者,退订后不再触发', async () => {
+    // vitest 跑在 node 环境,用 EventTarget 顶一个最小 window
+    vi.stubGlobal('window', new EventTarget());
+    const { notifySkillsChanged, onSkillsChanged } = await import('./slash');
+    let n = 0;
+    const off = onSkillsChanged(() => n++);
+    notifySkillsChanged();
+    off();
+    notifySkillsChanged();
+    expect(n).toBe(1);
+    vi.unstubAllGlobals();
   });
 });

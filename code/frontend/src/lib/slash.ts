@@ -102,3 +102,16 @@ export function nameParts(name: string, q: string): { before: string; hit: strin
   if (i < 0) return { before: name, hit: '', after: '' };
   return { before: name.slice(0, i), hit: name.slice(i, i + q.length), after: name.slice(i + q.length) };
 }
+
+/**
+ * 技能变更广播:技能页启停、或 ws 推来 skills 目录变化时触发;派发页据此重拉斜杠命令兜底目录。
+ * 派发页常驻挂载,不广播的话它只在首次挂载时取过一次,启用的技能要等整页刷新后才出现。
+ */
+const SKILLS_CHANGED = 'xuanji:skills-changed';
+export function notifySkillsChanged() {
+  window.dispatchEvent(new CustomEvent(SKILLS_CHANGED));
+}
+export function onSkillsChanged(fn: () => void): () => void {
+  window.addEventListener(SKILLS_CHANGED, fn);
+  return () => window.removeEventListener(SKILLS_CHANGED, fn);
+}

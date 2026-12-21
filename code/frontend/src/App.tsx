@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, subscribeChanges } from '@/api/client';
+import { notifySkillsChanged } from '@/lib/slash';
 import { useHashRoute, usePoll, VIEW_IDS, isTypingTarget, type ViewId } from '@/lib/hooks';
 import { digitOf, NAVS, stepView } from '@/lib/nav';
 import { setPalette, cn } from '@/lib/utils';
@@ -105,8 +106,8 @@ export default function App() {
       .catch(() => setHealth({ cli: null }));
   }, []);
 
-  // ws 变更订阅(M1 仅日志级消费:轮询已覆盖刷新;保留通道供 M2 扩展)
-  useEffect(() => subscribeChanges(() => {}), []);
+  // ws 变更订阅:其余 scope 由轮询覆盖;skills 转成页面内广播,派发页据此重拉斜杠命令目录
+  useEffect(() => subscribeChanges((scope) => scope === 'skills' && notifySkillsChanged()), []);
 
   // 本机偏好(字号/动效/吸顶轮次头)落到 <html> 上由 CSS 接管;账户偏好拉一次给派发页用
   useEffect(() => {
