@@ -760,3 +760,27 @@ export interface WeeklyUsageReport {
   probe: { failures: number; lastError?: string; lastFailureAt?: number };
   caliber: string;
 }
+
+/** /update 任务(与后端 services/updater.ts 的 UpdateJob 同形) */
+export type UpdateStepKey = 'cli' | 'sdk' | 'merge' | 'models';
+export type UpdateStepState = 'wait' | 'run' | 'ok' | 'err' | 'skip';
+export interface UpdateStep {
+  key: UpdateStepKey;
+  state: UpdateStepState;
+  from?: string;
+  to?: string;
+  note?: string;
+  error?: string;
+  url?: string;
+  prNumber?: number;
+}
+export interface UpdateJob {
+  id: number;
+  state: 'running' | 'done' | 'failed';
+  startedAt: number;
+  finishedAt?: number;
+  steps: UpdateStep[];
+  newModels: string[];
+  worktree?: string;
+  restartNeeded: boolean;
+}

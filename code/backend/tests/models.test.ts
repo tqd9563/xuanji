@@ -116,6 +116,50 @@ describe('normalizeModelCatalog', () => {
   });
 });
 
+describe('new / latest 角标', () => {
+  const NEXT = [
+    ...SDK_ROWS,
+    { value: 'opus', resolvedModel: 'claude-opus-5-6[1m]', displayName: 'Opus 5.6', description: '' },
+    { value: 'claude-sonnet-5-6', resolvedModel: 'claude-sonnet-5-6', displayName: 'Sonnet 5.6', description: '' },
+  ];
+
+  it('全新安装首次落库不标 new(没有旧目录可比,否则所有模型一起亮角标)', () => {
+    const st = tmpStorage();
+    models.rememberModelCatalog(st, models.normalizeModelCatalog(SDK_ROWS), 'v1');
+    expect(models.modelBadges(st)).toEqual({});
+  });
+
+  it('目录刷新后新出现的真实 id 标 new;键去掉 [1m] 且不分大小写', () => {
+    const st = tmpStorage();
+    models.rememberModelCatalog(st, models.normalizeModelCatalog(SDK_ROWS), 'v1');
+    models.rememberModelCatalog(st, models.normalizeModelCatalog(NEXT), 'v2');
+    expect(models.modelBadges(st)).toEqual({ 'claude-opus-5-6': 'new', 'claude-sonnet-5-6': 'new' });
+  });
+
+  it('选用一次转 latest;选用非 new 模型不改表;同目录再刷新不清角标', () => {
+    const st = tmpStorage();
+    models.rememberModelCatalog(st, models.normalizeModelCatalog(SDK_ROWS), 'v1');
+    models.rememberModelCatalog(st, models.normalizeModelCatalog(NEXT), 'v2');
+    expect(models.markModelUsed(st, 'claude-opus-5-6[1m]')).toEqual({ 'claude-opus-5-6': 'latest', 'claude-sonnet-5-6': 'new' });
+    models.markModelUsed(st, 'claude-sonnet-5');
+    models.rememberModelCatalog(st, models.normalizeModelCatalog(NEXT), 'v2');
+    expect(models.modelBadges(st)).toEqual({ 'claude-opus-5-6': 'latest', 'claude-sonnet-5-6': 'new' });
+  });
+
+  it('下一批新模型出现时整张表替换:上一批的 latest 让位', () => {
+    const st = tmpStorage();
+    models.rememberModelCatalog(st, models.normalizeModelCatalog(SDK_ROWS), 'v1');
+    models.rememberModelCatalog(st, models.normalizeModelCatalog(NEXT), 'v2');
+    models.markModelUsed(st, 'claude-opus-5-6');
+    models.rememberModelCatalog(
+      st,
+      models.normalizeModelCatalog([...NEXT, { value: 'fable', resolvedModel: 'claude-fable-5-3', displayName: 'Fable 5.3', description: '' }]),
+      'v3',
+    );
+    expect(models.modelBadges(st)).toEqual({ 'claude-fable-5-3': 'new' });
+  });
+});
+
 describe('落库与回读', () => {
   it('rememberModelCatalog 后,清掉进程内缓存也能从 meta 表补回(模拟后端重启)', () => {
     const st = tmpStorage();

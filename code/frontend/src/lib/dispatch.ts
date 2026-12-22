@@ -49,6 +49,8 @@ export type ChatItem =
   | { t: 'approval'; requestId: string; toolName: string; title: string; input: string; decision?: string }
   | { t: 'question'; requestId: string; questions: QuestionSpec[]; answers?: Record<string, string> }
   | { t: 'note'; text: string }
+  /** /update 进度卡:只存任务 id,卡片自己轮询后端(services/updater.ts) */
+  | { t: 'update'; jobId: number }
   /** PR/MR 链接卡:回放装载历史时出现,实时流无此事件 */
   | { t: 'pr'; url: string; platform: 'gitlab' | 'github' | 'other'; number?: number; repo?: string; updates: number; ts?: number; lastTs?: number }
   /** 上下文压缩点:历史装载时带摘要可展开;实时压缩事件无摘要则仅一行 */
@@ -765,6 +767,10 @@ export function useDispatch() {
     setItems((prev) => [...prev, { t: 'note', text }]);
   }, []);
 
+  const pushUpdate = useCallback((jobId: number) => {
+    setItems((prev) => [...prev, { t: 'update', jobId }]);
+  }, []);
+
   /** 续接前装载历史对话(来自只读回放),插在当前消息之前 */
   /**
    * 历史前插过的条数。聊天行的 key 用「下标 − 前插数」(见 chatKey):历史是前插到列表头的,
@@ -780,5 +786,5 @@ export function useDispatch() {
   }, []);
 
   const started = startedRef.current;
-  return { items, status, chips, sessionId, model, costUsd, turn, started, attachedHistory, seedOffset, attachLen: attachLenRef.current, attachGen, commands, commandUses, btw, delegations: delegation.views, noteSessionId, send, attach, decide, answer, interrupt, changeModel, reset, pushNote, seedHistory, askBtw, cancelBtw, markBtwMemory, clearBtwError };
+  return { items, status, chips, sessionId, model, costUsd, turn, started, attachedHistory, seedOffset, attachLen: attachLenRef.current, attachGen, commands, commandUses, btw, delegations: delegation.views, noteSessionId, send, attach, decide, answer, interrupt, changeModel, reset, pushNote, pushUpdate, seedHistory, askBtw, cancelBtw, markBtwMemory, clearBtwError };
 }

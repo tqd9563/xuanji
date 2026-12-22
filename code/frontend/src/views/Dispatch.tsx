@@ -10,11 +10,12 @@ import { matchKey } from '@/lib/keymap';
 import { usePoll, refreshPoll, isTypingTarget, useIsMobile } from '@/lib/hooks';
 import { takeDispatchIntent, useDispatch, type ChatItem, type QuestionSpec, chatKey, toggleOption, composeAnswer } from '@/lib/dispatch';
 import { resolveCwd } from '@/lib/quick-ask';
-import { DEFAULT_MODEL, defaultEffortOf, findModel, modelDetail, modelLabel, normalizeModelValue, olderModels, primaryModels, toSdkModel, useModelCatalog } from '@/lib/models';
+import { DEFAULT_MODEL, badgeOf, defaultEffortOf, findModel, modelDetail, modelLabel, normalizeModelValue, olderModels, primaryModels, toSdkModel, useModelCatalog } from '@/lib/models';
 import { canWrapup, cn, daySeparator, fmtTurnDur, idleStatusText, LONG_TURN_MS, markSeen, projHue } from '@/lib/utils';
 import { DropUp } from '@/components/DropUp';
 import { ResumePalette } from '@/components/ResumePalette';
 import { WdPalette } from '@/components/WdPalette';
+import { UpdateCard } from '@/components/UpdateCard';
 import { CompactionCard, Md, MsgTime, PrLinkCard, ThinkingCard, ToolCard, UserText, toast, LazyMd, ScrollRootContext } from '@/components/shared';
 import { FindBar, useFindInPage } from '@/components/FindBar';
 import { TurnHead, TurnOutline } from '@/components/TurnNav';
@@ -201,6 +202,7 @@ const BUILTIN_CMDS: SlashCmd[] = [
   { name: 'p', desc: '插入提示词:只看我的提示词库,选中填进输入框(不发送)', arg: '[触发词]', kind: 'builtin' },
   { name: 'rename', desc: '给当前会话改名(存璇玑自有库)', arg: '<新名字>', kind: 'builtin' },
   { name: 'resume', desc: '列出本项目已关闭的会话,选中即续接', arg: '', kind: 'builtin' },
+  { name: 'update', desc: '升级 Claude Code CLI 与 Agent SDK(SDK 自动提 PR 并合并,重启后端后生效)', arg: '', kind: 'builtin' },
   { name: 'wd', desc: '切换新会话的工作目录', arg: '[关键词]', kind: 'builtin' },
   { name: 'wrapup', desc: '给当前任务出收口卡', arg: '', kind: 'builtin' },
 ];
@@ -357,7 +359,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
   const curProject = projects.find((p) => p.path === effectiveCwd);
   const localPrefs = useLocalPrefs();
   const [modelSel, setModelSel] = useState(initialModel);
-  const { models, fromServer: modelsFromServer, refresh: refreshModels } = useModelCatalog();
+  const { models, fromServer: modelsFromServer, refresh: refreshModels, badges: modelBadges, markUsed: markModelUsed } = useModelCatalog();
   /** 目录到货 → 把持久化的旧值(可能是升级前的完整 id)归一成目录行;查不到又不像 id 的回落 CLI 默认 */
   useEffect(() => {
     if (!modelsFromServer) return;
@@ -829,6 +831,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
   /** 切换模型落点(/model 文本快路径与弹窗共用):已开始 → 只对当前会话 SDK setModel(不改新会话默认);
    *  未开始 → 设定新会话默认并记忆 */
   const applyModel = (resolved: string) => {
+    markModelUsed(resolved); // 挂着 new 的模型被选用一次即转 latest
     if (d.started) {
       d.changeModel(liveModelOf(resolved)); // 仅当前会话
     } else {
@@ -1373,6 +1376,17 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
       const wasLive = d.status.state === 'working' || d.status.state === 'awaiting-permission';
       newSession({ keepCwd: true });
       toast(wasLive ? '已清空上下文;上一个会话仍在后台运行,可在「会话」页接回' : '已清空上下文,开始新会话');
+      return;
+    }
+    // /update 升级 Claude Code:终端 CLI(claude update)+ Agent SDK(worktree → 质量门 → PR → 自动合并),
+    // 全在后端跑(services/updater.ts),这里只发起并在聊天流里挂一张进度卡。不重启后端——新 SDK 等用户跑 restart.sh 生效。
+    if (/^\/update\b/.test(text)) {
+      try {
+        const job = await api.startUpdate();
+        d.pushUpdate(job.id);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e));
+      }
       return;
     }
     // /wrapup 任务总结:把刚完成的任务沉淀成一张卡落到 ~/.claude/worklog/(见「总结」视图)。
@@ -2160,6 +2174,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
             options={modelOptions}
             labelOf={(v) => modelLabel(models, v)}
             onChange={(v) => {
+              markModelUsed(v);
               // 有活跃会话 → 只切当前会话(SDK setModel,不改新会话默认);无会话 → 设新会话默认并记忆
               if (d.started) {
                 d.changeModel(liveModelOf(v));
@@ -2238,6 +2253,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
             searchOnlyOptions={olderModelOptions}
             labelOf={(m) => modelLabel(models, m)}
             detailOf={(m) => modelDetail(models, m)}
+            badgeOf={(m) => badgeOf(models, modelBadges, m)}
             initialQuery={modelQuery}
             onPick={(m) => {
               applyModel(m);
@@ -2643,6 +2659,7 @@ const ChatRow = memo(function ChatRow({
     );
   }
   if (item.t === 'note') return <div className="resume-note">{item.text}</div>;
+  if (item.t === 'update') return <UpdateCard jobId={item.jobId} />;
   if (item.t === 'pr') return <PrLinkCard {...item} />;
   if (item.t === 'compact')
     return <CompactionCard trigger={item.trigger} preTokens={item.preTokens} durationMs={item.durationMs} summary={item.summary} />;

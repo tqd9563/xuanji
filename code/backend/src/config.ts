@@ -20,6 +20,8 @@ export const config = {
   /** 测试用 fixture 目录可覆盖 */
   claudeDir: process.env.XUANJI_CLAUDE_DIR ?? path.join(os.homedir(), '.claude'),
   dataDir: process.env.XUANJI_DATA_DIR ?? path.join(import.meta.dirname, '..', 'data'),
+  /** 璇玑仓库根(本文件在 code/backend/src 下);/update 在它旁边建 worktree 升级 SDK */
+  repoRoot: process.env.XUANJI_REPO_ROOT ?? path.resolve(import.meta.dirname, '..', '..', '..'),
   /**
    * 看板娘模型库。用户自己下载/购买的资产,放用户目录而非 dataDir:
    * dataDir 的契约是「可重建」,且仓库内路径在各 worktree 之间不共享。
