@@ -778,6 +778,9 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
    * 故在唯一一处派生,新增入口只要走 sessCtx 就自动覆盖。
    */
   const panelSessionId = d.sessionId ?? sessCtx?.id ?? null;
+  /** 会话还没有 id 时 /rename 起的名字:先记在这里,SDK 分配 id 后由下方 effect 落库。
+   *  离开会话即作废(leaveSession),不会带进下一个会话 */
+  const [pendingName, setPendingName] = useState<string | null>(null);
   // 清单存在才渲染;没有清单 = 退化为现状体验,面板不出现
   const rb = useRunbook(panelSessionId);
 
@@ -886,8 +889,9 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
       setSessionCwd(intent.attach.cwd);
       setCwd(intent.attach.cwd);
       setFromBoard(true);
-      // name/project 看板已随手带过来(见 DispatchIntent.attach 注释),id 待 attach 重放 init 事件后由下方 effect 补上
-      setSessCtx({ id: null, name: intent.attach.name || null, project: intent.attach.project, cwd: intent.attach.cwd });
+      // id/name/project 看板已随手带过来(见 DispatchIntent.attach 注释)。id 不等 init 回放:
+      // 长会话的回放缓冲可能已把 init 挤掉,等它的话 /rename 会误当成「还没有 id」一直暂存
+      setSessCtx({ id: intent.attach.sessionId, name: intent.attach.name || null, project: intent.attach.project, cwd: intent.attach.cwd });
       repin();
       d.noteSessionId(intent.attach.sessionId); // 同 applyResume:回放缓冲若已挤掉 init,也还能拉到旁路记录
       void d.attach(intent.attach.dispatchId);
@@ -1099,6 +1103,18 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     setSessCtx((prev) => (prev && prev.id === null ? { ...prev, id: d.sessionId } : prev));
   }, [d.sessionId]);
 
+  // 暂存的名字在拿到 id 后落库。start 时已随 name 带给后端,但那只是派发登记名,
+  // 进程退出后会被 CLI 的自动名盖过;写成改名覆盖才与「有 id 时 /rename」等价。
+  useEffect(() => {
+    const sid = d.sessionId;
+    if (!sid || !pendingName) return;
+    setPendingName(null);
+    void api
+      .renameSession(sid, pendingName)
+      .then(() => refreshPoll(api.sessions))
+      .catch((e) => toast(`会话名「${pendingName}」保存失败:${e instanceof Error ? e.message : String(e)}`));
+  }, [d.sessionId, pendingName]);
+
   // 接回存活会话时垫入更早的历史对话:attach 回放的内存事件只覆盖后端本进程生命周期,
   // 后端重启后续接过的会话再接回,重启前的上下文只存在于会话 jsonl 里(看板点击与刷新静默接回同走这里)。
   // 去重按时间戳切:before(= dispatch 创建时刻)之后的消息已在内存事件流里,只垫之前的;
@@ -1305,6 +1321,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     setResumeInfo(null);
     setSessionCwd(null);
     setSessCtx(null);
+    setPendingName(null);
     d.noteSessionId(null); // 已知会话 id 也随离开归零,入口自己再登记新的
   };
 
@@ -1431,7 +1448,19 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
       // 认「这一页在看哪个会话」而非「派发进程是否已拿到 id」:续接/接回在装载时就知道 id,
       // 重启后点开旧会话不必先发一条消息才能改名(改名只写璇玑库,不依赖活的 SDK 进程)
       const renameId = panelSessionId;
-      if (!renameId) return toast('会话尚未开始,发送第一条消息后再改名');
+      if (!renameId) {
+        // 全新会话(或首条消息刚发出、id 未到):名字先暂存,拿到 id 后自动落库。
+        // 长度上限与后端 PUT /sessions/:id/name 一致,提前拦住,免得发完消息才报错
+        if (newName.length > 80) return toast('会话名最长 80 字符');
+        setPendingName(newName);
+        setSessCtx((prev) => (prev ? { ...prev, name: newName } : prev));
+        d.pushNote(
+          d.started
+            ? `✎ 会话已命名为「${newName}」,会话启动后自动保存。`
+            : `✎ 会话已命名为「${newName}」,发送第一条消息后自动保存。`,
+        );
+        return;
+      }
       try {
         await api.renameSession(renameId, newName);
         setSessCtx((prev) => (prev ? { ...prev, name: newName } : prev));
@@ -1480,14 +1509,16 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     // 仅在 sessCtx 尚未建立时(真正的第一条消息)才用 prompt 占位命名 —— 否则 attach/续接已带
     // 正确名称进来后,发第二条及以后的消息会用当次 prompt 把已有会话名覆盖掉(bug: 输入框上方短暂显示成刚发的话)。
     // 只发图不发字时没有可用作会话名的文本,退回一句占位(SDK 分配 id 后看板仍可改名)
-    const autoName = text.slice(0, 40) || `图片消息 ×${images.length}`;
+    // 发送前已用 /rename 起过名的,以用户起的为准
+    const autoName = pendingName ?? (text.slice(0, 40) || `图片消息 ×${images.length}`);
     if (!resumeInfo && !sessCtx) {
       setSessCtx({ id: null, name: autoName, project: curProject?.name ?? effectiveCwd, cwd: effectiveCwd });
     }
     repin(); // 发消息 = 主动回到「看最新」
     try {
       if (bg) {
-        await d.send(text, { cwd: effectiveCwd, permissionMode: 'default', bg: true });
+        await d.send(text, { cwd: effectiveCwd, permissionMode: 'default', bg: true, name: pendingName ?? undefined });
+        setPendingName(null); // 名字已交给这个后台任务,不留给本页的下一个会话
         toast('已派发后台任务');
         return;
       }
@@ -1592,6 +1623,11 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     }
   })();
 
+  // 发送前就起了名的新会话还没有 sessCtx:标识先按当前目录派生,/wd 换目录时随之更新
+  const badgeCtx: SessCtx | null =
+    sessCtx ??
+    (pendingName ? { id: null, name: pendingName, project: curProject?.name ?? effectiveCwd ?? '', cwd: effectiveCwd ?? '' } : null);
+
   const showCwdNote = d.started && sessionCwd && effectiveCwd !== sessionCwd;
   const nowTick = useMinuteTick();
 
@@ -1628,9 +1664,9 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
           {/* 移动端:会话标识挪进消息区顶部随内容滚动,让出状态条的横向空间给用量条(见下方 .chat-status)——
               桌面维持原样(标识常驻状态条最左端),两端各显示一份,靠 CSS 二选一(2026-07-16 真机反馈修复:
               状态条三段挤在一行导致用量条被推出可视区、只能横滑才看得见)。 */}
-          {isMobile && sessCtx && (
+          {isMobile && badgeCtx && (
             <div className="chat-sessctx-mobile">
-              <SessCtxBadge ctx={sessCtx} />
+              <SessCtxBadge ctx={badgeCtx} />
             </div>
           )}
           {d.items.length === 0 && (
@@ -1742,7 +1778,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
         )}
 
         <div className="chat-status">
-          {!isMobile && sessCtx && <SessCtxBadge ctx={sessCtx} />}
+          {!isMobile && badgeCtx && <SessCtxBadge ctx={badgeCtx} />}
           <span className="u-chips">
             <Chip label="Context" pct={d.chips.contextPct} now={nowTick} />
             <WeeklyChip

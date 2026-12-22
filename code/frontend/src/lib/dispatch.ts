@@ -616,7 +616,7 @@ export function useDispatch() {
       if (opts.bg) {
         // 后台会话走 claude CLI 子进程,没有内联图片通道 —— 图片在此丢弃(UI 已提前拦截)
         setItems((prev) => [...prev, { t: 'user', text }]);
-        ws.send(JSON.stringify({ op: 'bg', cwd: opts.cwd, prompt: text }));
+        ws.send(JSON.stringify({ op: 'bg', cwd: opts.cwd, prompt: text, name: opts.name }));
         return;   // 后台会话不在本页跑,没有 result 事件可收口,故不起表
       }
       turnStartRef.current = Date.now();   // 轮次计时从「按下发送」起算
