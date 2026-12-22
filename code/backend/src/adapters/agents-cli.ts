@@ -176,10 +176,10 @@ export function sdkCliVersion(): string | null {
   }
 }
 
-/** 转后台派发:claude --bg,daemon 托管,立即返回(在 cwd 下执行) */
-export async function bgDispatch(cwd: string, prompt: string): Promise<{ ok: boolean; output: string }> {
+/** 转后台派发:claude --bg,daemon 托管,立即返回(在 cwd 下执行)。name = 用户在发送前用 /rename 起的名字 */
+export async function bgDispatch(cwd: string, prompt: string, name?: string): Promise<{ ok: boolean; output: string }> {
   try {
-    const { stdout, stderr } = await execFileP('claude', ['--bg', prompt], {
+    const { stdout, stderr } = await execFileP('claude', ['--bg', ...(name ? [`--name=${name}`] : []), prompt], {
       cwd,
       timeout: 30_000,
       maxBuffer: 1024 * 1024,

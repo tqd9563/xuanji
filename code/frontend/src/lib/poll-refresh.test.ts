@@ -62,6 +62,20 @@ describe('/rename 成功后必须调用 refreshPoll(api.sessions)', () => {
     expect(block).toContain('panelSessionId');
     expect(src).not.toContain('api.renameSession(d.sessionId');
   });
+  // 全新会话发第一条消息前没有 id:名字先暂存,拿到 id 后自动落库,不再拒绝
+  it('没有会话 id 时暂存名字而不是拒绝', () => {
+    const start = src.indexOf('if (!renameId) {');
+    expect(start).toBeGreaterThan(-1);
+    expect(src.slice(start, src.indexOf('await api.renameSession('))).toContain('setPendingName(newName)');
+    expect(src).not.toContain('发送第一条消息后再改名');
+  });
+  it('拿到 id 后落库并刷新看板;离开会话时作废,不带进下一个会话', () => {
+    const save = src.indexOf('.renameSession(sid, pendingName)');
+    expect(save).toBeGreaterThan(-1);
+    expect(src.slice(save, save + 120)).toContain('refreshPoll(api.sessions)');
+    const leave = src.indexOf('const leaveSession = () => {');
+    expect(src.slice(leave, src.indexOf('\n  };', leave))).toContain('setPendingName(null)');
+  });
 });
 
 describe('sharedFetch 同 fetcher 并发合流', () => {

@@ -247,7 +247,7 @@ export function attachWs(server: Server, storage: Storage, sysmon?: SysmonSample
               if (typeof msg.cwd !== 'string' || typeof msg.prompt !== 'string') {
                 return send({ ev: 'error', message: 'bg 需要 cwd 与 prompt' });
               }
-              const r = await bgDispatch(msg.cwd, msg.prompt);
+              const r = await bgDispatch(msg.cwd, msg.prompt, typeof msg.name === 'string' ? msg.name.trim() : undefined);
               send({ ev: 'bg-dispatched', ok: r.ok, output: r.output });
               break;
             }
