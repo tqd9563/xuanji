@@ -23,6 +23,7 @@ export function WdPalette({
   searchOnlyOptions,
   labelOf,
   detailOf,
+  badgeOf,
   initialQuery = '',
   title = '切换工作目录',
   placeholder = '模糊搜索目录…(如 skill),或输入完整路径',
@@ -38,6 +39,8 @@ export function WdPalette({
   labelOf?: (v: string) => string;
   /** 右列文案(默认为 option 本身;/model 用它显示别名解析到的真实 id) */
   detailOf?: (v: string) => string;
+  /** 短名右上角的角标(/model 用它标 new / latest);undefined = 不挂 */
+  badgeOf?: (v: string) => 'new' | 'latest' | undefined;
   initialQuery?: string;
   /** 弹窗标题(兼作 aria-label) */
   title?: string;
@@ -215,6 +218,7 @@ export function WdPalette({
           <div className="rp-list" ref={listRef}>
             {filtered.map((o, i) => {
               const isManual = o === manualPath;
+              const badge = isManual ? undefined : badgeOf?.(o);
               return (
                 <button
                   key={o}
@@ -227,7 +231,8 @@ export function WdPalette({
                   onClick={() => onPick(o)}
                   title={o}
                 >
-                  <span className="rp-name">{isManual ? '使用此路径' : (labelOf?.(o) ?? o)}</span>
+                  <span className={cn('rp-name', badge && 'xj-has-badge')}>{isManual ? '使用此路径' : (labelOf?.(o) ?? o)}</span>
+                  {badge && <span className={cn('xj-mbadge', badge)}>{badge}</span>}
                   {o === value && <span className="rp-meta wd-cur">当前</span>}
                   {isManual && !settled && <span className="rp-meta">校验中…</span>}
                   {isManual && settled && !settled.isDir && (

@@ -873,6 +873,16 @@ Claude 回答(`.md`)默认给结构与强调上色,解决长回答「全是一�
   - 策略文档 `strategy-doc`:90° 竖纹 0.56 / 0.47
   图例 `.cmp-legend` 每项直接带数值,`title` 写来源说明;金额为 0 的类也显示图例;图例超宽时自然换行。新增类别时沿用「灰系 + 纹理/明度」,不得引入彩色。
 
+### 模型角标与 `/update` 进度卡(Signature Component · `.xj-mbadge` + `.xj-upd`)
+
+原型 `wiki/design/prototype-update-models.html`(2026-12-22 获批,排序方案 A)。
+
+**模型角标 `.xj-mbadge`** 贴在 `/model` 弹窗行短名的右上角(`align-self: flex-start` + 负边距上提,不进 `.rp-name` 以免被它的 `overflow: hidden` 裁掉)。两档:`new` = `{colors.blue}` 字 + `--tint-blue` 底(状态色词汇里的「信息」,不用玉色——玉色是「运行 / 当前选中」);`latest` = `{colors.muted}` 字 + 1px `--line` 内描边,退成背景信息。mono 9px / 600,圆角 4px。生命周期:目录刷新后新出现的真实 id 标 new → 用户选用一次转 latest → 下一批新模型出现时整表替换。`default` 行永不挂(它只是「CLI 当前默认」的指针)。
+
+**列表顺序沿用 CLI 原序**:换代后上一代钉死行紧跟在别名行下面(Opus 5.6 下面是 Opus 5.5),照常显示;更老的钉死行仍只在搜索时出现。不自行按版本号或「新模型置顶」重排。
+
+**`/update` 进度卡 `.xj-upd`** 落在派发聊天流里(与 `.resume-note` 同为本地系统消息,但多行分步):`--surface` 底 + `--line-soft` 全描边 + `--r-m`,最大宽 640px。头部 = 标题(升级 Claude Code / 升级完成 / 已是最新 / 升级未完成)+ faint 副标「/update · 用时」+ 右侧 `.msg-ts`。四行步骤用三列网格(图标 16px / 标签 96px / 值):`✓` 玉、`◌` 玉且旋转(reduced-motion 下静止)、`·` faint(等待 / 跳过)、`✕` 红 + 下方红色 mono 失败原因。版本号 mono tabular-nums,`→` faint。底栏以 `--line-soft` 分隔:需用户动手的(重启后端 / 保留的 worktree)用琥珀字 + `code` 块 + 右侧复制按钮;纯告知用 muted 字。卡片只存任务 id、自己轮询,结束即停。
+
 ## 6. Do's and Don'ts
 
 ### Do:

@@ -10,6 +10,7 @@ import {
   olderModels,
   primaryModels,
   toSdkModel,
+  badgeOf,
   type ModelOption,
 } from './models';
 
@@ -112,8 +113,53 @@ describe('primaryModels / olderModels(旧版本收起)', () => {
     expect(olderModels(NEW).map((m) => m.value)).toEqual(NEW.slice(5).map((m) => m.value));
   });
 
+  // CLI 2.1.354 真实目录(2026-12-22 探测):换代后上一代钉死行紧跟在别名行下面
+  const GEN = [
+    row('default', 'claude-opus-5-5'),
+    row('opus', 'claude-opus-5-6'),
+    row('claude-opus-5-5', 'claude-opus-5-5'),
+    row('fable', 'claude-fable-5-2'),
+    row('sonnet', 'claude-sonnet-5-6'),
+    row('claude-sonnet-5-5', 'claude-sonnet-5-5'),
+    row('haiku', 'claude-haiku-5-5'),
+    row('claude-fable-5-1', 'claude-fable-5-1'),
+    row('claude-haiku-4-5-20251001', 'claude-haiku-4-5-20251001'),
+    row('claude-sonnet-5', 'claude-sonnet-5'),
+    row('claude-opus-5', 'claude-opus-5'),
+  ];
+
+  it('紧跟同家族别名行的「上一代」照常显示,沿用 CLI 原序;其余旧版本仍只在搜索里', () => {
+    expect(primaryModels(GEN).map((m) => m.value)).toEqual([
+      'default', 'opus', 'claude-opus-5-5', 'fable', 'sonnet', 'claude-sonnet-5-5', 'haiku',
+    ]);
+    expect(olderModels(GEN).map((m) => m.value)).toEqual(['claude-fable-5-1', 'claude-haiku-4-5-20251001', 'claude-sonnet-5', 'claude-opus-5']);
+  });
+
+  it('紧跟的是别家族的别名行(haiku 后面的 claude-fable-5-1)不算上一代', () => {
+    expect(primaryModels(NEW).some((m) => m.value === 'claude-fable-5-1')).toBe(false);
+  });
+
   it('家族没有别名行时,完整 id 行是唯一入口,照常显示', () => {
     expect(primaryModels(OLD).map((m) => m.value)).toEqual(OLD.map((m) => m.value));
     expect(olderModels(OLD)).toEqual([]);
+  });
+});
+
+describe('badgeOf(new / latest 角标)', () => {
+  const cat: ModelOption[] = [
+    { value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default', description: '' },
+    { value: 'opus[1m]', resolvedModel: 'claude-opus-5-6[1m]', displayName: 'Opus 5.6 (1M)', description: '' },
+    { value: 'claude-opus-5-5', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', description: '' },
+  ];
+  const badges = { 'claude-opus-5-6': 'new' as const };
+
+  it('按真实 id 去掉 [1m] 匹配;default 行哪怕指向新模型也不挂', () => {
+    expect(badgeOf(cat, badges, 'opus[1m]')).toBe('new');
+    expect(badgeOf(cat, badges, 'default')).toBeUndefined();
+    expect(badgeOf(cat, badges, 'claude-opus-5-5')).toBeUndefined();
+  });
+
+  it('不在目录里的手输 id 按自身匹配', () => {
+    expect(badgeOf(cat, badges, 'claude-opus-5-6')).toBe('new');
   });
 });

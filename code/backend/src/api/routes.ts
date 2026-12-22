@@ -23,7 +23,8 @@ import { listMemories, searchMemories, writeMemory } from '../services/memories.
 import { MemoryEditError, deleteMemory, listTrash, memoryDetail, restoreMemory, updateMemory } from '../services/memory-edit.js';
 import { queryWorklog } from '../services/worklog.js';
 import { cachedSlashCatalog, withUsage } from '../services/slash-commands.js';
-import { cachedModelCatalog } from '../services/models.js';
+import { cachedModelCatalog, markModelUsed, modelBadges } from '../services/models.js';
+import { getUpdateJob, startUpdate } from '../services/updater.js';
 import { isTodoStatus, resolveProject, statusPatch, validateTitle } from '../services/todos.js';
 import { normalizePrompt, pinOverLimit, PIN_MAX, trigTaken } from '../services/prompts.js';
 import { isUsageRange, usageReport, type UsageRange } from '../services/usage.js';
@@ -123,7 +124,25 @@ export function createApi(
   /** 模型目录(CLI /model 面板那份,见 services/models.ts);空目录时前端用写死的兜底清单 */
   api.get('/models', (c) => {
     const cat = cachedModelCatalog(storage);
-    return c.json(cat ? { models: cat.models, cliVersion: cat.cliVersion, at: cat.at } : { models: [], cliVersion: null, at: 0 });
+    const badges = modelBadges(storage);
+    return c.json(cat ? { models: cat.models, cliVersion: cat.cliVersion, at: cat.at, badges } : { models: [], cliVersion: null, at: 0, badges });
+  });
+
+  /** 用户选用了某模型(真实 id):挂着 new 的转 latest */
+  api.post('/models/used', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { model?: unknown };
+    if (typeof body.model !== 'string' || !body.model.trim()) return c.json({ error: 'model required' }, 400);
+    return c.json({ badges: markModelUsed(storage, body.model) });
+  });
+
+  /**
+   * /update:升级终端 CLI + Agent SDK(worktree → 质量门 → PR → 自动 squash 合并),见 services/updater.ts。
+   * 不重启后端;任务在后台跑,前端按 id 轮询。已有任务在跑时返回那一个。
+   */
+  api.post('/update', (c) => c.json(startUpdate({ storage, repoRoot: config.repoRoot })));
+  api.get('/update/:id', (c) => {
+    const job = getUpdateJob(Number(c.req.param('id')));
+    return job ? c.json(job) : c.json({ error: 'not found' }, 404);
   });
 
   api.get('/resolve-path', (c) => {
