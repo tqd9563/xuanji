@@ -139,7 +139,7 @@ export function createApi(
    * /update:升级终端 CLI + Agent SDK(worktree → 质量门 → PR → 自动 squash 合并),见 services/updater.ts。
    * 不重启后端;任务在后台跑,前端按 id 轮询。已有任务在跑时返回那一个。
    */
-  api.post('/update', (c) => c.json(startUpdate({ storage, repoRoot: config.repoRoot })));
+  api.post('/update', (c) => c.json(startUpdate({ storage, repoRoot: config.repoRoot, claudeDir: config.claudeDir, settingsBackupDir: config.settingsBackupDir })));
   api.get('/update/:id', (c) => {
     const job = getUpdateJob(Number(c.req.param('id')));
     return job ? c.json(job) : c.json({ error: 'not found' }, 404);

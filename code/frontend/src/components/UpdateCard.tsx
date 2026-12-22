@@ -43,6 +43,7 @@ function StepRow({ step, job }: { step: UpdateStep; job: UpdateJob }) {
             <span className="xj-mbadge new">new</span>
           </span>
         ))}
+        {step.note && <span className="xj-note">{step.note}</span>}
       </span>
     );
   } else if (step.key === 'merge' && step.url) {
