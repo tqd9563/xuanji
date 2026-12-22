@@ -185,6 +185,42 @@ export async function probeModelCatalog(queryFn: typeof query = query): Promise<
 }
 
 /**
+ * 探测各模型的上下文上限(token):每个模型起一个不发消息的空会话读 getContextUsage(0 token,约 2s)。
+ * - settingSources 置空:读到的是模型自身上限,不受用户已有的窗口配置影响;
+ * - CLI 不认识的模型也会报 1M(autocompactSource = 'unknown-model'),那是兜底值不是上限,丢弃;
+ * - 单个失败 / 超时只缺那一个,由调用方提示。
+ */
+export async function probeContextLimits(ids: string[], queryFn: typeof query = query, timeoutMs = 45_000): Promise<Record<string, number>> {
+  const one = async (model: string): Promise<number | null> => {
+    async function* never(): AsyncGenerator<never> {
+      await new Promise<never>(() => {});
+    }
+    const q = queryFn({
+      prompt: never() as never,
+      options: { model, cwd: process.cwd(), permissionMode: 'plan', settingSources: [], persistSession: false, env: { ...process.env, XUANJI_DISPATCH: '1' } },
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const usage = (await Promise.race([
+        q.getContextUsage(),
+        new Promise<never>((_, fail) => {
+          timer = setTimeout(() => fail(new Error('timeout')), timeoutMs);
+        }),
+      ])) as { rawMaxTokens?: unknown; autocompactSource?: unknown };
+      const max = usage.rawMaxTokens;
+      return usage.autocompactSource !== 'unknown-model' && typeof max === 'number' && max > 0 ? max : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      (q as { close?: () => void }).close?.();
+    }
+  };
+  const limits = await Promise.all(ids.map(one));
+  return Object.fromEntries(ids.flatMap((id, i) => (limits[i] ? [[id, limits[i]]] : [])));
+}
+
+/**
  * 启动预热:缓存里的目录是别的 CLI 版本拉的(或压根没有)才探测,版本一致则零开销。
  * 探测失败只记日志 —— 前端有写死的兜底清单,少的只是新模型那几行。
  */

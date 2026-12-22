@@ -43,6 +43,8 @@ export const config = {
    */
   launchAgentsDir: process.env.XUANJI_LAUNCHAGENTS_DIR ?? path.join(os.homedir(), 'Library', 'LaunchAgents'),
   launchdBackupDir: process.env.XUANJI_LAUNCHD_BACKUP_DIR ?? path.join(os.homedir(), '.xuanji', 'launchd-backup'),
+  /** /update 改 ~/.claude/settings.json 前的备份(铁律 2 例外⑥) */
+  settingsBackupDir: process.env.XUANJI_SETTINGS_BACKUP_DIR ?? path.join(os.homedir(), '.xuanji', 'settings-backup'),
   launchdMatch: process.env.XUANJI_LAUNCHD_MATCH || 'lilith',
   /** 设为 off 可整体关闭委派(不注入工具、不识别点名) */
   delegateEnabled: process.env.XUANJI_DELEGATE !== 'off',

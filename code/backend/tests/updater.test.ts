@@ -17,6 +17,9 @@ import { resetUpdaterForTest, runUpdate, toolEnv, type RunFn, type UpdateJob } f
 
 let root: string;
 let storage: Storage;
+let claudeDir: string;
+let settingsBackupDir: string;
+const settings = () => JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8'));
 const newJob = (): UpdateJob => ({
   id: 1,
   state: 'running',
@@ -68,6 +71,10 @@ beforeEach(() => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'xuanji-upd-'));
   root = path.join(base, 'xuanji');
   fs.mkdirSync(root);
+  claudeDir = path.join(base, 'claude');
+  settingsBackupDir = path.join(base, 'backup');
+  fs.mkdirSync(claudeDir);
+  fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify({ theme: 'dark', modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 1000000 } } }, null, 2));
   storage = new Storage(fs.mkdtempSync(path.join(os.tmpdir(), 'xuanji-upd-db-')));
   rememberModelCatalog(
     storage,
@@ -80,7 +87,8 @@ beforeEach(() => {
   );
 });
 
-const deps = (run: RunFn) => ({ storage, repoRoot: root, run, installedSdkVersion: () => '0.3.321', probeWith: probe });
+const probeLimits = async (_dir: string, ids: string[]) => Object.fromEntries(ids.map((id) => [id, 1_000_000]));
+const deps = (run: RunFn) => ({ storage, repoRoot: root, claudeDir, settingsBackupDir, run, installedSdkVersion: () => '0.3.321', probeWith: probe, probeLimits });
 
 describe('runUpdate', () => {
   it('全流程:升级 → 质量门 → PR → REST squash 合并 → 清理 → 快进;预检出新模型;不重启后端', async () => {
@@ -94,6 +102,16 @@ describe('runUpdate', () => {
     expect(by.models?.state).toBe('ok');
     expect(job.newModels).toEqual(['Opus 5.6', 'Sonnet 5.6']);
     expect(job.restartNeeded).toBe(true);
+    // 新模型的自动压缩窗口 = 上下文上限;老模型与其它配置不动
+    expect(by.models?.note).toBe('自动压缩窗口已设为 1M');
+    expect(settings()).toEqual({
+      theme: 'dark',
+      modelSettings: {
+        'claude-opus-5-6': { autoCompactWindow: 1000000 },
+        'claude-sonnet-5-6': { autoCompactWindow: 1000000 },
+        'claude-opus-5-5': { autoCompactWindow: 1000000 },
+      },
+    });
 
     const wt = path.join(path.dirname(root), 'xuanji-sdk-0-3-354');
     const idx = (p: string) => calls.findIndex((c) => c.startsWith(p));
@@ -122,6 +140,42 @@ describe('runUpdate', () => {
     expect(job.steps.find((s) => s.key === 'merge')?.state).toBe('skip');
     expect(calls.some((c) => c.includes('worktree') || c.includes('commit'))).toBe(false);
     expect(job.restartNeeded).toBe(false);
+  });
+
+  it('各模型按各自上限写;探测不到的不写并提示', async () => {
+    const { run } = fakeRun();
+    const job = await runUpdate(newJob(), { ...deps(run), probeLimits: async () => ({ 'claude-opus-5-6': 500_000 }) });
+    expect(job.steps.find((s) => s.key === 'models')?.note).toBe('自动压缩窗口已设为 500k · 未探测到上限、窗口未设:claude-sonnet-5-6');
+    expect(settings().modelSettings['claude-opus-5-6']).toEqual({ autoCompactWindow: 500_000 });
+    expect(settings().modelSettings['claude-sonnet-5-6']).toBeUndefined();
+  });
+
+  it('default 指向新模型时不重复列为「新模型」', async () => {
+    const probeWith = async () => (await probe()).map((m) => (m.value === 'default' ? { ...m, resolvedModel: 'claude-opus-5-6' } : m));
+    const job = await runUpdate(newJob(), { ...deps(fakeRun().run), probeWith });
+    expect(job.newModels).toEqual(['Opus 5.6', 'Sonnet 5.6']);
+  });
+
+  it('settings.json 坏了:原文件不动、提示原因,升级照常完成', async () => {
+    fs.writeFileSync(path.join(claudeDir, 'settings.json'), '{ broken');
+    const { run } = fakeRun();
+    const job = await runUpdate(newJob(), deps(run));
+    expect(job.state).toBe('done');
+    expect(job.steps.find((s) => s.key === 'models')?.note).toContain('自动压缩窗口未写入');
+    expect(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')).toBe('{ broken');
+  });
+
+  it('没有新模型 / 没有旧目录可比:不碰 settings.json', async () => {
+    const before = fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8');
+    rememberModelCatalog(storage, await probe(), 'v2');
+    await runUpdate(newJob(), deps(fakeRun().run));
+    resetModelCatalogForTest();
+    fs.rmSync(path.join(path.dirname(root), 'xuanji-sdk-0-3-354'), { recursive: true, force: true });
+    const fresh = new Storage(fs.mkdtempSync(path.join(os.tmpdir(), 'xuanji-upd-db-')));
+    const job = await runUpdate(newJob(), { ...deps(fakeRun().run), storage: fresh });
+    expect(job.steps.find((s) => s.key === 'models')?.state).toBe('ok');
+    expect(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')).toBe(before);
+    expect(fs.existsSync(settingsBackupDir)).toBe(false);
   });
 
   it('CLI 升级失败不拦 SDK 步骤,整体记为失败', async () => {

@@ -10,6 +10,7 @@
  * 不做的事:重启后端。新 SDK 要等用户自己跑 restart.sh 才会被加载(restart.sh 会按新锁文件装依赖);
  * 重启后 warmModelCatalog 发现 CLI 版本变了 → 拉新目录 → 与旧目录的差集即「new」角标(见 services/models.ts)。
  * 这里的「新模型」一步只是预检:用 worktree 里新装的 SDK 起一个空会话拿目录(0 token),提前告诉用户会多出哪些模型。
+ * 预检到新模型时,顺带把它们的 autoCompactWindow 配成各自的上下文上限(见 adapters/claude-settings.ts)。
  *
  * 同一时间只跑一个任务;任务状态只在进程内存里,前端按 id 轮询。
  */
@@ -19,8 +20,9 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { addAutoCompactWindows, canonicalModelName } from '../adapters/claude-settings.js';
 import type { Storage } from '../storage/db.js';
-import { addedModelIds, cachedModelCatalog, probeModelCatalog, type ModelInfo } from './models.js';
+import { addedModelIds, cachedModelCatalog, modelKey, probeContextLimits, probeModelCatalog, type ModelInfo } from './models.js';
 
 export type StepKey = 'cli' | 'sdk' | 'merge' | 'models';
 export type StepState = 'wait' | 'run' | 'ok' | 'err' | 'skip';
@@ -59,6 +61,10 @@ export interface UpdaterDeps {
   storage: Storage;
   /** 璇玑仓库根(主工作区) */
   repoRoot: string;
+  /** Claude 配置目录:新模型的 autoCompactWindow 写进它的 settings.json */
+  claudeDir: string;
+  /** 改 settings.json 前的备份目录 */
+  settingsBackupDir: string;
   /** 集成分支 */
   baseBranch?: string;
   run?: RunFn;
@@ -66,6 +72,8 @@ export interface UpdaterDeps {
   installedSdkVersion?: () => string | null;
   /** 用指定 SDK 目录(worktree 里新装的那份)探测模型目录 */
   probeWith?: (sdkDir: string) => Promise<ModelInfo[]>;
+  /** 用同一份 SDK 探测各模型的上下文上限 */
+  probeLimits?: (sdkDir: string, ids: string[]) => Promise<Record<string, number>>;
 }
 
 const SDK_PKG = '@anthropic-ai/claude-agent-sdk';
@@ -127,10 +135,32 @@ export function bareVersion(v: string | null | undefined): string | null {
 /** 0.3.354 → `0-3-354`,用于分支名与 worktree 目录名 */
 export const dashed = (v: string) => v.replace(/[^0-9a-z]+/gi, '-');
 
-/** 用某个目录下的 SDK(worktree 里新装的那份)起空会话拿目录 */
-async function probeWithSdkDir(sdkDir: string): Promise<ModelInfo[]> {
-  const mod = (await import(pathToFileURL(join(sdkDir, 'sdk.mjs')).href)) as { query: Parameters<typeof probeModelCatalog>[0] };
-  return probeModelCatalog(mod.query);
+/** 加载某个目录下的 SDK(worktree 里新装的那份) */
+async function queryFrom(sdkDir: string): Promise<Parameters<typeof probeModelCatalog>[0]> {
+  return ((await import(pathToFileURL(join(sdkDir, 'sdk.mjs')).href)) as { query: Parameters<typeof probeModelCatalog>[0] }).query;
+}
+const probeWithSdkDir = async (sdkDir: string) => probeModelCatalog(await queryFrom(sdkDir));
+const probeLimitsWithSdkDir = async (sdkDir: string, ids: string[]) => probeContextLimits(ids, await queryFrom(sdkDir));
+
+/** 1000000 → `1M`,200000 → `200k` */
+const fmtTokens = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(2)}M` : `${Math.round(n / 1000)}k`);
+
+/** 新模型的 autoCompactWindow = 上下文上限;返回给卡片看的一句话。失败只提示、不拦升级 */
+async function configureWindows(deps: UpdaterDeps, sdkDir: string, ids: string[]): Promise<string> {
+  try {
+    const limits = await (deps.probeLimits ?? probeLimitsWithSdkDir)(sdkDir, ids);
+    const { written, kept } = await addAutoCompactWindows(deps.claudeDir, limits, deps.settingsBackupDir);
+    const missing = ids.filter((id) => !(id in limits)).map(canonicalModelName);
+    const sizes = [...new Set(Object.values(written))];
+    const parts: string[] = [];
+    if (sizes.length === 1) parts.push(`自动压缩窗口已设为 ${fmtTokens(sizes[0]!)}`);
+    else if (sizes.length) parts.push(`自动压缩窗口已设:${Object.entries(written).map(([m, n]) => `${m} ${fmtTokens(n)}`).join('、')}`);
+    if (kept.length) parts.push(`保留已有窗口配置:${kept.join('、')}`);
+    if (missing.length) parts.push(`未探测到上限、窗口未设:${missing.join('、')}`);
+    return parts.join(' · ');
+  } catch (e) {
+    return `自动压缩窗口未写入:${msg(e)}`;
+  }
 }
 
 /* ---------------- 任务 ---------------- */
@@ -237,16 +267,24 @@ export async function runUpdate(job: UpdateJob, deps: UpdaterDeps): Promise<Upda
     set('models', { state: 'run', note: '用新 SDK 探测模型目录…' });
     try {
       const probe = deps.probeWith ?? probeWithSdkDir;
-      const next = await probe(join(backend, 'node_modules', '@anthropic-ai', 'claude-agent-sdk'));
+      const sdkDir = join(backend, 'node_modules', '@anthropic-ai', 'claude-agent-sdk');
+      const next = await probe(sdkDir);
       const prev = cachedModelCatalog(deps.storage)?.models ?? [];
       const added = new Set(addedModelIds(prev, next));
       const names: string[] = [];
+      const idOf = (m: ModelInfo) => modelKey(m.resolvedModel ?? m.value);
       for (const m of next) {
-        const id = (m.resolvedModel ?? m.value).toLowerCase().replace(/\[1m\]$/, '');
+        const id = idOf(m);
+        // default 只是指针:它指向的模型自己有一行时,别把「Default」也报成新模型
+        if (m.value === 'default' && next.some((o) => o !== m && idOf(o) === id)) continue;
         if (added.has(id) && !names.includes(m.displayName)) names.push(m.displayName);
       }
       job.newModels = names;
-      set('models', { state: 'ok', note: names.length ? '重启后端后出现在 /model 列表' : '没有新模型' });
+      // 没有旧目录可比时「全部都是新的」,不据此批量改用户配置
+      if (prev.length && added.size) {
+        set('models', { note: '按上下文上限配置自动压缩窗口…' });
+        set('models', { state: 'ok', note: await configureWindows(deps, sdkDir, [...added]) });
+      } else set('models', { state: 'ok', note: names.length ? '重启后端后出现在 /model 列表' : '没有新模型' });
     } catch (e) {
       // 预检只是提示,失败不拦升级
       set('models', { state: 'err', note: undefined, error: `预检失败:${msg(e)}` });
