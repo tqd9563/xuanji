@@ -7,7 +7,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../config.js';
 import { extractSessionTitle, extractUsage, type RawUsageRecord } from '../adapters/claude-dir.js';
-import type { ModelUsage, ProjectUsage, SessionUsage } from '../types.js';
+import type { HourlySessionCost, HourlyUsageBucket, ModelUsage, ProjectUsage, SessionUsage } from '../types.js';
 
 /** USD per MTok: [input, output]。cache 系数固定:write 1.25×in, read 0.1×in */
 const PRICING: Record<string, [number, number]> = {
@@ -86,7 +86,7 @@ export interface UsageReport {
   totalTokens: { inOut: number; cacheRead: number };
   /**
    * 被噪音规则过滤掉的目录汇总,按 config.noiseCategories 分类
-   * (scan = multica workspaces + narrate;biz-events = 业务事件抽取)。
+   * (scan = multica workspaces + narrate;biz-events = 业务事件抽取;xiezhi = 黑产挖掘;lark-bot = 飞书机器人;strategy-doc = 策略文档)。
    * 只给类别总量不给项目明细:它是「非开发」对照组,进项目条形图会碾压真实开发项目的分辨率。
    */
   noise: {
@@ -127,7 +127,7 @@ export async function usageReport(
   }));
 
   for (const d of dirs) {
-    // 噪音目录不进项目明细,但按类别单独汇总,用于「开发 vs multica」对比
+    // 噪音目录不进项目明细,但按类别单独汇总,用于「开发 vs 自动化」对比
     const noiseCat = noiseCats[config.noiseCategories.findIndex((c) => c.patterns.some((re) => re.test(d)))];
     const isNoise = noiseCat !== undefined;
     const dir = path.join(root, d);
@@ -200,7 +200,9 @@ export async function usageReport(
       `${RANGE_LABEL[range]}(本地时区)有活动的 session jsonl,assistant usage 按 message.id 去重;` +
       'cost = in×P + cacheWrite×1.25P + cacheRead×0.1P + out×P(牌价常量,USD);' +
       'token 量 = in + out + cacheWrite(不含 cacheRead,与统计条同口径);' +
-      'multica 侧不进项目明细,按类计入对比总量:扫描归因 = workspaces + narrate(口径同 cost_report.py 的 Multica+Narrate 两行),业务事件 = baize-biz-events 抽取',
+      '自动化侧不进项目明细,按类计入对比总量:扫描归因 = workspaces + narrate(口径同 cost_report.py 的 Multica+Narrate 两行),' +
+      '业务事件 = baize-biz-events 抽取,黑产挖掘 = xiezhi claude -p(llm-cwd、深挖 / 回放快照 + 系统临时目录),' +
+      '飞书机器人 = feishu-claude / xiezhi-bot 会话,策略文档 = etl pre-push 钩子的策略分析',
     computedAt: Date.now(),
   };
   cache.set(range, { at: Date.now(), report });
@@ -264,4 +266,83 @@ function mergeModelUsage(list: ModelUsage[]): ModelUsage[] {
 
 export function invalidateUsageCache() {
   cache.clear();
+}
+
+// ---------- 按「小时 × 会话」分桶(Weekly 用量曲线的悬停会话构成) ----------
+
+const HOUR = 3_600_000;
+const HOURLY_TOP = 6;
+let hourlyCache: { since: number; at: number; buckets: HourlyUsageBucket[] } | null = null;
+const HOURLY_CACHE_MS = 5 * 60_000;
+
+/** 纯函数:把带时间戳的记录按小时 × 会话累加成本,每小时只保留成本前 N 的会话 */
+export function bucketByHour(
+  items: { ts: number; costUsd: number; session: Omit<HourlySessionCost, 'costUsd'> }[],
+  top = HOURLY_TOP,
+): HourlyUsageBucket[] {
+  const hours = new Map<number, Map<string, HourlySessionCost>>();
+  for (const it of items) {
+    if (!(it.costUsd > 0)) continue;
+    const h = Math.floor(it.ts / HOUR) * HOUR;
+    let m = hours.get(h);
+    if (!m) hours.set(h, (m = new Map()));
+    const prev = m.get(it.session.sessionId);
+    if (prev) prev.costUsd += it.costUsd;
+    else m.set(it.session.sessionId, { ...it.session, costUsd: it.costUsd });
+  }
+  return [...hours.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([hour, m]) => {
+      const list = [...m.values()].sort((a, b) => b.costUsd - a.costUsd);
+      return {
+        hour,
+        totalCostUsd: list.reduce((s, x) => s + x.costUsd, 0),
+        sessionCount: list.length,
+        top: list.slice(0, top),
+      };
+    });
+}
+
+/**
+ * 扫描 since 之后有活动的 session jsonl,按小时分桶会话成本。
+ * 口径同 usageReport(牌价成本、message.id 去重、只扫项目目录顶层 jsonl);
+ * 噪音目录(自动化:multica、xiezhi、飞书机器人等)按类别合并成一个「会话」,项目记为「自动化」,来源记为 cron。
+ */
+export async function hourlySessionCosts(
+  since: number,
+  titleOf?: (sessionId: string) => string | undefined,
+  sourceOf?: (sessionId: string) => HourlySessionCost['source'],
+): Promise<HourlyUsageBucket[]> {
+  if (hourlyCache && hourlyCache.since <= since && Date.now() - hourlyCache.at < HOURLY_CACHE_MS) {
+    return hourlyCache.buckets.filter((b) => b.hour + HOUR > since);
+  }
+  const root = path.join(config.claudeDir, 'projects');
+  const dirs = await fsp.readdir(root).catch(() => [] as string[]);
+  const items: Parameters<typeof bucketByHour>[0] = [];
+  for (const d of dirs) {
+    const cat = config.noiseCategories.find((c) => c.patterns.some((re) => re.test(d)));
+    const dir = path.join(root, d);
+    const files = await fsp.readdir(dir).catch(() => [] as string[]);
+    for (const f of files) {
+      if (!f.endsWith('.jsonl')) continue;
+      const full = path.join(dir, f);
+      const st = await fsp.stat(full).catch(() => null);
+      if (!st || st.mtimeMs < since) continue;
+      const records = await extractUsage(full, since);
+      if (!records.length) continue;
+      const sessionId = path.basename(f, '.jsonl');
+      const session: Omit<HourlySessionCost, 'costUsd'> = cat
+        ? { sessionId: `noise:${cat.key}`, title: cat.label, project: '自动化', source: 'cron' }
+        : {
+            sessionId,
+            title: titleOf?.(sessionId) || (await extractSessionTitle(full)) || sessionId.slice(0, 8),
+            project: d.split('-').filter(Boolean).pop() ?? d,
+            source: sourceOf?.(sessionId) ?? 'terminal',
+          };
+      for (const r of records) if (r.ts !== undefined) items.push({ ts: r.ts, costUsd: costUsd(r), session });
+    }
+  }
+  const buckets = bucketByHour(items);
+  hourlyCache = { since, at: Date.now(), buckets };
+  return buckets;
 }

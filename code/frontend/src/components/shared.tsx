@@ -1,11 +1,14 @@
 import { createContext, Fragment, memo, type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from 'react';
-import Markdown, { type Components, type Options as MarkdownOptions } from 'react-markdown';
+import Markdown, { defaultUrlTransform, type Components, type Options as MarkdownOptions } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api } from '@/api/client';
 import { cn, fullTime, msgClock, prCardText, projBg, projColor } from '@/lib/utils';
+import { splitMentions } from '@/lib/delegate';
+import { knownAgentIds } from '@/lib/delegate-agents';
 import type { SessionState } from '@/api/types';
 import { fenceBody, parse } from '@/lib/composer-code';
 import { scheduleIdle } from '@/lib/replay-mount';
+import { localHtmlUrlTransform, pathFromFileHref, rehypeLocalHtml } from '@/lib/local-html';
 
 // ---------- Markdown 渲染(统一出口) ----------
 
@@ -25,12 +28,19 @@ function externalHref(target: EventTarget | null): string | null {
   } catch {
     return null;
   }
+  if (url.protocol === 'file:') return url.href; // 本地 HTML(lib/local-html),由后端 open 兜底
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   if (url.origin === window.location.origin) return null; // 站内链接不接管
   return url.href;
 }
 
 function openExternal(href: string) {
+  // 浏览器不允许 http 页面打开 file://,一律交后端 `open <路径>` 用系统默认浏览器打开(仅限本机)
+  const local = pathFromFileHref(href);
+  if (local !== null) {
+    void api.openLocalHtml(local).catch(() => {});
+    return;
+  }
   if (['127.0.0.1', 'localhost'].includes(window.location.hostname)) {
     void api.openUrl(href).catch(() => {});
     return;
@@ -221,6 +231,7 @@ function remarkTrimAutolink() {
  */
 export const UserText = memo(function UserText({ text }: { text: string }) {
   const blocks = parse(text);
+  const agentIds = knownAgentIds();
   return (
     <>
       {blocks.map((b, i) => {
@@ -241,7 +252,18 @@ export const UserText = memo(function UserText({ text }: { text: string }) {
               sg.cls === 'tk-inline' ? (
                 <code key={j}>{sg.text.slice(1, -1)}</code>
               ) : (
-                <Fragment key={j}>{sg.text}</Fragment>
+                // 普通文字里的点名(@gemini)高亮;代码片段不走这里,所以代码里的 @ 不会被误标
+                <Fragment key={j}>
+                  {splitMentions(sg.text, agentIds).map((p, k) =>
+                    p.mention ? (
+                      <span key={k} className="xj-dg-at">
+                        {p.text}
+                      </span>
+                    ) : (
+                      p.text
+                    ),
+                  )}
+                </Fragment>
               ),
             )}
           </Fragment>
@@ -345,6 +367,10 @@ export const LazyMd = memo(function LazyMd({ children }: { children: string }) {
   return <div className="md-pending" ref={ref}>{children}</div>;
 });
 
+const MD_REMARK: MarkdownOptions['remarkPlugins'] = [remarkGfm, remarkTrimAutolink];
+const MD_REHYPE: MarkdownOptions['rehypePlugins'] = [rehypeLocalHtml];
+const mdUrlTransform = (url: string) => localHtmlUrlTransform(url, defaultUrlTransform);
+
 /** Claude 输出的 markdown 统一渲染:gfm(裸 URL 自动成链)+ 尾巴修剪 + 外链新窗口打开 */
 export const Md = memo(function Md({
   children,
@@ -355,7 +381,12 @@ export const Md = memo(function Md({
   rehypePlugins?: MarkdownOptions['rehypePlugins'];
 }) {
   return (
-    <Markdown remarkPlugins={[remarkGfm, remarkTrimAutolink]} rehypePlugins={rehypePlugins} components={MD_COMPONENTS}>
+    <Markdown
+      remarkPlugins={MD_REMARK}
+      rehypePlugins={rehypePlugins ? [rehypeLocalHtml, ...rehypePlugins] : MD_REHYPE}
+      urlTransform={mdUrlTransform}
+      components={MD_COMPONENTS}
+    >
       {children}
     </Markdown>
   );
@@ -431,8 +462,11 @@ export function Drawer({
   meta,
   foot,
   bodyRef,
+  className,
   children,
 }: {
+  /** 追加到 aside.drawer 上的类名(各页抽屉的局部样式钩子) */
+  className?: string;
   open: boolean;
   onClose: () => void;
   title: ReactNode;
@@ -458,7 +492,7 @@ export function Drawer({
   return (
     <>
       <div className={cn('backdrop', open && 'show')} onClick={onClose} />
-      <aside className={cn('drawer', open && 'show')} role="dialog" aria-modal="true">
+      <aside className={cn('drawer', className, open && 'show')} role="dialog" aria-modal="true">
         {open && (
           <>
             <div className="drawer-head">
@@ -582,8 +616,10 @@ export function ToastHost() {
 
 /** 工具名 → 类别色,按行为分组(执行/读取/写入/编排/Skill),而非逐工具上色。
  *  data-cat 由 CSS(.toolcard .tc-head .fn[data-cat=...])映射到 --tool-* / --blue / --violet。
- *  mcp__* 与未匹配的工具一律归 'other'(muted 中性),不参与争色。 */
-function toolCategory(name: string): 'skill' | 'exec' | 'read' | 'write' | 'orch' | 'other' {
+ *  mcp__* 与未匹配的工具一律归 'other'(muted 中性),不参与争色。
+ *  例外:璇玑自己注入的委派工具(把活交给 Gemini 等外部 agent)是编排行为,与 Task 派子代理同类,归 'orch'。 */
+export function toolCategory(name: string): 'skill' | 'exec' | 'read' | 'write' | 'orch' | 'other' {
+  if (name === 'mcp__xuanji__delegate') return 'orch';
   if (name === 'Skill' || name === 'SlashCommand') return 'skill';
   if (name === 'Bash' || name === 'BashOutput' || name === 'KillShell') return 'exec';
   if (name === 'Read' || name === 'Grep' || name === 'Glob' || name === 'LSP' || name === 'WebFetch' || name === 'WebSearch') return 'read';

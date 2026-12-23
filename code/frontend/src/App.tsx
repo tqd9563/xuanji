@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, subscribeChanges } from '@/api/client';
+import { notifySkillsChanged } from '@/lib/slash';
 import { useHashRoute, usePoll, VIEW_IDS, isTypingTarget, type ViewId } from '@/lib/hooks';
 import { digitOf, NAVS, stepView } from '@/lib/nav';
 import { setPalette, cn } from '@/lib/utils';
 import { ConfirmHost, MdWarmup, ToastHost, toast } from '@/components/shared';
 import { Settings } from '@/components/Settings';
+import { OPEN_SETTINGS_EVENT } from '@/lib/notify-bots';
 import { useLive2d } from '@/lib/live2d';
 import { Live2dStage } from '@/components/Live2dStage';
 import { useWallpaper, wallSrcUrl, wallStateLabel } from '@/lib/wallpaper';
@@ -45,7 +47,17 @@ export default function App() {
   const { data: projectsData } = usePoll(api.projects, 60_000);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** 打开设置时直接落到的分区(终端浮层的 ⚙ 用);null = 停在上次的分区 */
-  const [settingsSec, setSettingsSec] = useState<'term' | null>(null);
+  const [settingsSec, setSettingsSec] = useState<'term' | 'lark' | 'delegate' | null>(null);
+  // 其它视图请求把设置开到某个分区(定时任务弹窗的「管理通知机器人…」→ 设置 › 飞书)
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const sec = (e as CustomEvent<{ sec?: string }>).detail?.sec;
+      setSettingsSec(sec === 'lark' || sec === 'term' || sec === 'delegate' ? sec : null);
+      setSettingsOpen(true);
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, []);
   const localPrefs = useLocalPrefs();
   const wallUrl = wallSrcUrl(wall);
 
@@ -94,8 +106,8 @@ export default function App() {
       .catch(() => setHealth({ cli: null }));
   }, []);
 
-  // ws 变更订阅(M1 仅日志级消费:轮询已覆盖刷新;保留通道供 M2 扩展)
-  useEffect(() => subscribeChanges(() => {}), []);
+  // ws 变更订阅:其余 scope 由轮询覆盖;skills 转成页面内广播,派发页据此重拉斜杠命令目录
+  useEffect(() => subscribeChanges((scope) => scope === 'skills' && notifySkillsChanged()), []);
 
   // 本机偏好(字号/动效/吸顶轮次头)落到 <html> 上由 CSS 接管;账户偏好拉一次给派发页用
   useEffect(() => {
@@ -291,7 +303,13 @@ export default function App() {
           <Sessions active={isShown('sessions')} registerHandle={(h) => (sessionsHandle.current = h)} />
         </section>
         <section className={cn('view', isShown('dispatch') && 'active')}>
-          <Dispatch active={isShown('dispatch')} />
+          <Dispatch
+            active={isShown('dispatch')}
+            onOpenSettings={(sec) => {
+              setSettingsSec(sec);
+              setSettingsOpen(true);
+            }}
+          />
         </section>
         <section className={cn('view', isShown('skills') && 'active')}>
           {isShown('skills') && <Skills />}

@@ -184,6 +184,6 @@ export async function startWeeklyDraft(
         break;
     }
   });
-  session.send(prompt);
+  session.send(prompt, undefined, { auto: true });
   return { id, dispatchId: session.id };
 }

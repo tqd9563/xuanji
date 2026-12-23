@@ -76,14 +76,24 @@ else
   echo "  未找到宿主库,使用空库(看板只显示 agents CLI 会话)"
 fi
 
+# 与常驻后端用同一个 Node;读不到 plist(没装过常驻服务的机器)就退回当前 shell 的 Node
+source code/backend/scripts/backend-node.sh
+use_backend_node || echo "  沿用当前 shell 的 Node $(node -v)"
+
 echo "» 同步依赖…"
 pnpm --dir code/backend  install --prefer-offline --silent
 pnpm --dir code/frontend install --prefer-offline --silent
+if ! check_native_modules code/backend; then
+  echo "✗ better-sqlite3 在 Node $(node -v) 下加载失败" >&2
+  exit 1
+fi
 
 echo "» 启动后端(:$API_PORT)…"
 LARK_MODE=off
 [ "${XUANJI_PREVIEW_LARK:-}" = "1" ] && LARK_MODE=on
+# 委派产物(Gemini 的答复与草稿)也落在验收环境自己的目录里,不与生产的 ~/.xuanji/delegations 混放
 XUANJI_PORT="$API_PORT" XUANJI_DATA_DIR="$RUN_DIR" XUANJI_LARK="$LARK_MODE" \
+  XUANJI_DELEGATIONS_DIR="$RUN_DIR/delegations" \
   pnpm --dir code/backend start > "$RUN_DIR/backend.log" 2>&1 &
 echo $! >> "$PID_FILE"
 

@@ -9,18 +9,55 @@ import { createApi } from './api/routes.js';
 import { attachWs } from './ws.js';
 import { Storage } from './storage/db.js';
 import { SchedulerService } from './services/scheduler.js';
+import { LaunchdService } from './services/launchd.js';
+import { LaunchdAdapter } from './adapters/launchd.js';
 import { setNotifyGate } from './adapters/notify.js';
 import { readPrefs } from './services/prefs.js';
 import { refreshSkillUsage } from './services/skill-usage.js';
 import { live2dContentType, resolveLive2dFile } from './services/live2d.js';
 import { warmModelCatalog } from './services/models.js';
 import { SysmonSampler } from './services/sysmon/sampler.js';
-import { sweepIdleDispatches } from './services/dispatch.js';
+import { abortAllDelegations, configureDelegation, sweepIdleDispatches } from './services/dispatch.js';
+import { GeminiCliAdapter } from './adapters/gemini-cli.js';
 import { TerminalManager } from './services/terminal.js';
 import { LarkBridge } from './services/lark/bridge.js';
+import { NotifyBotService } from './services/lark/notify-bots.js';
+import { WeeklyUsageSampler, installWeeklySampler } from './services/weekly-usage.js';
 
 const storage = new Storage(config.dataDir);
-const scheduler = new SchedulerService(storage);
+// 通知机器人:定时任务会话经它私聊用户(凭证由 lark-cli 配置档保管)
+const notifyBots = new NotifyBotService(storage);
+// 委派:Claude 为主力,用户点名(@gemini)时可把审方案、写文档等只读的活交给外部 agent。
+// 必须在任何派发会话创建之前注入——会话构造时就决定要不要带上委派工具。
+if (config.delegateEnabled) {
+  storage.sweepStaleDelegations();
+  const gemini = new GeminiCliAdapter({ policyDir: path.join(config.delegationsDir, '.policy') });
+  configureDelegation({
+    storage,
+    adapters: new Map([[gemini.id, gemini]]),
+    rootDir: config.delegationsDir,
+    // 每次委派现读设置:在 设置 › 委派 里改完,下一次委派即生效
+    settings: () => {
+      const d = readPrefs(storage).delegate;
+      return { maxCalls: d.maxCalls, timeoutMs: d.timeoutMin * 60_000, agents: { gemini: d.gemini } };
+    },
+  });
+  // 外部 agent 是独立进程组,后端被终止时不会跟着走:先把它们带走,再把同一个信号原样发回给自己。
+  // 用 once + 重发而不是 exit(0),退出方式仍是「被信号终止」,不改变 launchd「非正常退出才重启」的语义。
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(sig, () => {
+      abortAllDelegations();
+      process.kill(process.pid, sig);
+    });
+  }
+}
+const scheduler = new SchedulerService(storage, notifyBots);
+// launchd 管理(铁律 2 例外⑤):本机 LaunchAgent 与璇玑任务同列在「定时」页
+const launchd = new LaunchdService(
+  new LaunchdAdapter({ agentsDir: config.launchAgentsDir, backupDir: config.launchdBackupDir }),
+  storage,
+  config.launchdMatch,
+);
 // 系统监控:有页面订阅才采;「无人查看时暂停」关掉时常驻
 const sysmon = new SysmonSampler(storage);
 sysmon.start();
@@ -39,6 +76,10 @@ setNotifyGate((scope, kind) => {
   const { notify } = readPrefs(storage);
   return notify[scope] && notify[kind];
 });
+// Weekly 用量曲线:整点探针(本小时无样本才起空会话拉 usage,0 token)+ 派发会话回合边界顺带落库
+const weeklySampler = new WeeklyUsageSampler(storage);
+installWeeklySampler(weeklySampler);
+weeklySampler.start();
 scheduler.init(); // 重启不丢任务:重新加载全部 pending/blocked 任务并注册 croner 触发器
 
 // 技能触发索引预热:冷库首扫要读近百万行 jsonl(实测 ~5s),放后台跑,
@@ -51,7 +92,7 @@ void warmModelCatalog(storage)
 
 const app = new Hono();
 
-app.route('/api', createApi(storage, scheduler, sysmon, terminals, lark));
+app.route('/api', createApi(storage, scheduler, sysmon, terminals, lark, notifyBots, launchd));
 
 // 看板娘模型文件。必须注册在下面的 SPA 兜底(app.get('*'))之前,否则会被兜底吃掉,
 // 前端拿到 200 + text/html 冒充 moc3,报错含糊难查(同 /assets/* 那条的教训)。

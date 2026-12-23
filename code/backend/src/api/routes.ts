@@ -8,32 +8,39 @@ import { cliVersion, listAgents, readCrontab, summarizeForHandoff } from '../ada
 import { moveSkill, readHistory, scanInstalledPlugins, scanProjectDirs } from '../adapters/claude-dir.js';
 import { setPluginEnabled } from '../adapters/plugins-cli.js';
 import { dashboard } from '../services/dashboard.js';
-import { canResume, endDispatchBySessionId, findDispatchBySessionId, sweepIdleDispatches } from '../services/dispatch.js';
+import { canResume, endDispatchBySessionId, findDispatchBySessionId, sweepIdleDispatches, delegationDeps } from '../services/dispatch.js';
 import { resolveWorkdir } from '../services/paths.js';
+import { resolveLocalHtml } from '../services/local-html.js';
 import { readPrefs, writePrefs } from '../services/prefs.js';
+import { listViews } from '../services/delegate/delegate.js';
+import { delegateOverview, readDraft, runSelfTest } from '../services/delegate/admin.js';
 import { appendJank, readJank, sanitizeJank } from '../services/client-jank.js';
 import { listProjects } from '../services/projects.js';
 import { closedSessions, sessionsBoard, sessionReplay, usageNameResolver } from '../services/sessions.js';
-import { invalidateSkillsCache, listSkills } from '../services/skills.js';
+import { listSkills, syncSlashCatalogWithSkills } from '../services/skills.js';
 import { DAILY_SPAN, lastScanTime, skillDailySeries, USAGE_CALIBER } from '../services/skill-usage.js';
 import { listMemories, searchMemories, writeMemory } from '../services/memories.js';
 import { MemoryEditError, deleteMemory, listTrash, memoryDetail, restoreMemory, updateMemory } from '../services/memory-edit.js';
 import { queryWorklog } from '../services/worklog.js';
 import { cachedSlashCatalog, withUsage } from '../services/slash-commands.js';
-import { cachedModelCatalog } from '../services/models.js';
+import { cachedModelCatalog, markModelUsed, modelBadges } from '../services/models.js';
+import { getUpdateJob, startUpdate } from '../services/updater.js';
 import { isTodoStatus, resolveProject, statusPatch, validateTitle } from '../services/todos.js';
 import { normalizePrompt, pinOverLimit, PIN_MAX, trigTaken } from '../services/prompts.js';
 import { isUsageRange, usageReport, type UsageRange } from '../services/usage.js';
+import { activeWeeklySampler, weeklyUsageReport } from '../services/weekly-usage.js';
 import { weeklyReview } from '../services/weekly-review.js';
 import { startWeeklyDraft } from '../services/weekly-draft.js';
 import { liveEnvironments, resolveRunbook, resolveSessionCleanup, runRequest } from '../services/runbook.js';
 import type { SchedulerService, UpdateJobInput } from '../services/scheduler.js';
+import { previewCron, type LaunchdService } from '../services/launchd.js';
 import type { RunbookItem, RunbookTemplate, SessionState, WorklogCard } from '../types.js';
 import type { Storage } from '../storage/db.js';
 import type { SysmonSampler } from '../services/sysmon/sampler.js';
 import { isLocalRequest, type TerminalManager } from '../services/terminal.js';
 import { readGhostty, readSystemHotkeys } from '../adapters/ghostty.js';
 import type { LarkBridge } from '../services/lark/bridge.js';
+import type { NotifyBotService } from '../services/lark/notify-bots.js';
 
 const DAY = 86_400_000;
 const execFileP = promisify(execFile);
@@ -50,6 +57,8 @@ export function createApi(
   sysmon?: SysmonSampler,
   terminals?: TerminalManager,
   lark?: LarkBridge,
+  notifyBots?: NotifyBotService,
+  launchd?: LaunchdService,
 ) {
   const api = new Hono();
 
@@ -115,7 +124,25 @@ export function createApi(
   /** 模型目录(CLI /model 面板那份,见 services/models.ts);空目录时前端用写死的兜底清单 */
   api.get('/models', (c) => {
     const cat = cachedModelCatalog(storage);
-    return c.json(cat ? { models: cat.models, cliVersion: cat.cliVersion, at: cat.at } : { models: [], cliVersion: null, at: 0 });
+    const badges = modelBadges(storage);
+    return c.json(cat ? { models: cat.models, cliVersion: cat.cliVersion, at: cat.at, badges } : { models: [], cliVersion: null, at: 0, badges });
+  });
+
+  /** 用户选用了某模型(真实 id):挂着 new 的转 latest */
+  api.post('/models/used', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { model?: unknown };
+    if (typeof body.model !== 'string' || !body.model.trim()) return c.json({ error: 'model required' }, 400);
+    return c.json({ badges: markModelUsed(storage, body.model) });
+  });
+
+  /**
+   * /update:升级终端 CLI + Agent SDK(worktree → 质量门 → PR → 自动 squash 合并),见 services/updater.ts。
+   * 不重启后端;任务在后台跑,前端按 id 轮询。已有任务在跑时返回那一个。
+   */
+  api.post('/update', (c) => c.json(startUpdate({ storage, repoRoot: config.repoRoot, claudeDir: config.claudeDir, settingsBackupDir: config.settingsBackupDir })));
+  api.get('/update/:id', (c) => {
+    const job = getUpdateJob(Number(c.req.param('id')));
+    return job ? c.json(job) : c.json({ error: 'not found' }, 404);
   });
 
   api.get('/resolve-path', (c) => {
@@ -155,6 +182,34 @@ export function createApi(
     return c.json({ prefs });
   });
 
+  /* ---------- 委派外部 agent(对话里的委派卡、草稿抽屉、设置 › 委派) ---------- */
+  /** 某个 Claude 会话的全部委派(历史回看与接回会话时用;实时更新走派发通道的 delegate 事件) */
+  api.get('/delegations', (c) => {
+    const deps = delegationDeps();
+    const sessionId = c.req.query('sessionId')?.trim();
+    if (!deps || !sessionId) return c.json({ delegations: [] });
+    return c.json({ delegations: listViews(deps, sessionId) });
+  });
+  api.get('/delegations/:id/draft', (c) => {
+    const deps = delegationDeps();
+    const draft = deps ? readDraft(deps, c.req.param('id')) : null;
+    return draft ? c.json(draft) : c.json({ error: '没有这份草稿' }, 404);
+  });
+  api.get('/delegate/overview', async (c) => {
+    const deps = delegationDeps();
+    if (!deps) return c.json({ agents: [], pending: [], stats: null, off: true });
+    return c.json(await delegateOverview(deps));
+  });
+  /** 连通与只读测试的一步(access / probe)。要真的起一次外部 agent,单步十几秒 */
+  api.post('/delegate/agents/:id/test', async (c) => {
+    const deps = delegationDeps();
+    if (!deps) return c.json({ error: '委派功能未开启' }, 503);
+    const body = (await c.req.json().catch(() => ({}))) as { step?: string };
+    if (body.step !== 'access' && body.step !== 'probe') return c.json({ error: 'step 只能是 access 或 probe' }, 400);
+    const r = await runSelfTest(deps, c.req.param('id'), body.step);
+    return r ? c.json(r) : c.json({ error: '没有这个 agent' }, 404);
+  });
+
   /* ---------- 飞书中控(设置 › 飞书) ---------- */
   api.get('/lark/status', async (c) => {
     if (!lark) return c.json({ error: 'lark bridge unavailable' }, 503);
@@ -181,6 +236,37 @@ export function createApi(
     if (!lark) return c.json({ error: 'lark bridge unavailable' }, 503);
     return c.json(await lark.sendTest());
   });
+
+  /* ---------- 通知机器人(设置 › 飞书 › 通知机器人;定时任务的飞书通知通道) ---------- */
+  const nb = async (c: Context, fn: (svc: NotifyBotService) => unknown | Promise<unknown>, opts: { local?: boolean } = {}) => {
+    if (!notifyBots) return c.json({ error: 'notify bots unavailable' }, 503);
+    // 增删机器人、改接收人决定「谁的凭证、发给谁」:只接受本机直连
+    if (opts.local && !localOnly(c)) return c.json({ error: '只能在本机操作' }, 403);
+    try {
+      return c.json((await fn(notifyBots)) as object);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
+  };
+  api.get('/lark/notify-bots', (c) => nb(c, (s) => s.list()));
+  /** 验证凭证并读出名称头像。app_secret 只在这一跳经 stdin 交给 lark-cli,不落库、不回显 */
+  api.post('/lark/notify-bots/verify', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return nb(c, (s) => s.verify(String(body.appId ?? ''), typeof body.appSecret === 'string' ? body.appSecret : undefined), { local: true });
+  });
+  api.post('/lark/notify-bots/discard', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return nb(c, async (s) => (await s.discard(String(body.appId ?? '')), { ok: true }), { local: true });
+  });
+  api.post('/lark/notify-bots', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return nb(c, async (s) => ({ bot: await s.add(String(body.appId ?? '')) }), { local: true });
+  });
+  api.delete('/lark/notify-bots/:id', (c) => nb(c, async (s) => (await s.remove(c.req.param('id')), s.snapshot()), { local: true }));
+  api.post('/lark/notify-bots/:id/default', (c) => nb(c, (s) => (s.setDefault(c.req.param('id')), s.snapshot())));
+  api.post('/lark/notify-bots/:id/test', (c) => nb(c, (s) => s.test(c.req.param('id'))));
+  api.post('/lark/notify-bots/:id/bind', (c) => nb(c, (s) => s.startBind(c.req.param('id')), { local: true }));
+  api.get('/lark/notify-bots/:id/bind', (c) => nb(c, (s) => s.bindState(c.req.param('id'))));
 
   /** 系统监控最新快照(实时推送走 /ws/sysmon;这里给调试与首屏兜底,无缓存时现采一次) */
   api.get('/sysmon', async (c) => {
@@ -422,6 +508,8 @@ export function createApi(
   };
   api.get('/usage', usageHandler());
   api.get('/usage/today', usageHandler('today'));
+  /** Weekly 用量曲线:近 7 天官方周额度读数 + 小时级会话成本构成 */
+  api.get('/weekly-usage', async (c) => c.json(await weeklyUsageReport(storage, activeWeeklySampler())));
 
   // ---------- M2 写操作与派发辅助 ----------
 
@@ -447,6 +535,20 @@ export function createApi(
     }
   });
 
+  /** 回答里的本地 HTML 路径(有无 file:// 前缀)点击兜底:浏览器不许 http 页面打开 file://,
+   *  由后端 `open <路径>` 交系统默认浏览器。只放行存在的 .html/.htm(见 services/local-html)。 */
+  api.post('/open-local-html', async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const r = resolveLocalHtml(body.path);
+    if (!r.ok) return c.json({ error: r.error }, r.status);
+    try {
+      await execFileP('open', [r.path], { timeout: 10_000 });
+      return c.json({ ok: true, path: r.path });
+    } catch (e) {
+      return c.json({ error: `打开失败: ${e instanceof Error ? e.message : String(e)}` }, 500);
+    }
+  });
+
   /** 技能启停:铁律例外②——显式触发 + confirm 双确认,目录移动可逆 */
   api.post('/skills/:name/toggle', async (c) => {
     const body = await c.req.json().catch(() => ({}));
@@ -454,7 +556,8 @@ export function createApi(
     if (typeof body.enable !== 'boolean') return c.json({ error: '需要 enable: boolean' }, 400);
     const r = await moveSkill(config.claudeDir, c.req.param('name'), body.enable);
     if (!r.ok) return c.json({ error: r.error }, 409);
-    invalidateSkillsCache();
+    // 同步修正斜杠命令兜底目录,接口返回时新派发页重拉即可见(不等 watcher 的 500ms 防抖)
+    await syncSlashCatalogWithSkills().catch(() => {});
     return c.json({ ok: true });
   });
 
@@ -469,7 +572,8 @@ export function createApi(
     if (!installed.some((p) => p.info.id === id)) return c.json({ error: `未安装的插件:${id}` }, 404);
     const r = await setPluginEnabled(config.claudeDir, id, body.enable);
     if (!r.ok) return c.json({ error: r.error }, 409);
-    invalidateSkillsCache();
+    // 同步修正斜杠命令兜底目录,接口返回时新派发页重拉即可见(不等 watcher 的 500ms 防抖)
+    await syncSlashCatalogWithSkills().catch(() => {});
     return c.json({ ok: true });
   });
 
@@ -684,6 +788,10 @@ export function createApi(
   const liveDispatchIdOf = (sessionId: string | null) =>
     (sessionId ? findDispatchBySessionId(sessionId)?.id : undefined) ?? null;
 
+  /** 任务的飞书通知机器人:'none' / 'xuanji' / app_id;其它形状一律当未提供 */
+  const notifyBotOf = (v: unknown): string | undefined =>
+    typeof v === 'string' && /^(none|xuanji|cli_[A-Za-z0-9]+)$/.test(v) ? v : undefined;
+
   api.get('/schedules', async (c) =>
     c.json({ jobs: scheduler.list().map((j) => ({ ...j, liveDispatchId: liveDispatchIdOf(j.resultSessionId) })) }),
   );
@@ -703,6 +811,7 @@ export function createApi(
         maxBudgetUsd: num(body.maxBudgetUsd),
         runAt: num(body.runAt),
         cronExpr: typeof body.cronExpr === 'string' ? body.cronExpr : undefined,
+        notifyBot: notifyBotOf(body.notifyBot),
       });
       return c.json({ job }, 201);
     } catch (e) {
@@ -730,6 +839,7 @@ export function createApi(
       maxBudgetUsd: body.maxBudgetUsd !== undefined ? (num(body.maxBudgetUsd) ?? null) : undefined,
       runAt: body.runAt !== undefined ? (num(body.runAt) ?? null) : undefined,
       cronExpr: typeof body.cronExpr === 'string' ? body.cronExpr : undefined,
+      notifyBot: notifyBotOf(body.notifyBot),
     };
     try {
       const job = scheduler.update(c.req.param('id'), patch);
@@ -760,7 +870,7 @@ export function createApi(
   });
 
   api.post('/schedules/:id/pause', async (c) => {
-    if (!scheduler.pause(c.req.param('id'))) return c.json({ error: '仅周期任务可暂停,或任务不存在' }, 400);
+    if (!scheduler.pause(c.req.param('id'))) return c.json({ error: '任务不存在,或一次性任务已结束' }, 400);
     return c.json({ ok: true });
   });
 
@@ -773,6 +883,65 @@ export function createApi(
   api.post('/schedules/:id/cancel', async (c) => {
     if (!scheduler.cancel(c.req.param('id'))) return c.json({ error: 'not found' }, 404);
     return c.json({ ok: true });
+  });
+
+  // ---------- launchd 任务(铁律 2 例外⑤)----------
+  // 范围外 / com.xuanji.backend 在 service 层一律当作不存在,写操作到不了别的任务
+
+  const launchdErr = (c: Context, e: unknown) => c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+
+  api.get('/launchd/jobs', async (c) => {
+    if (!launchd) return c.json({ jobs: [], match: '', error: 'launchd 管理未启用' });
+    try {
+      return c.json({ jobs: await launchd.list(), match: launchd.match });
+    } catch (e) {
+      // launchctl 不可用时整页不挂:璇玑任务照常显示,launchd 部分给出原因
+      return c.json({ jobs: [], match: launchd.match, error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+
+  api.get('/launchd/jobs/:label/logs', async (c) => {
+    if (!launchd) return c.json({ error: 'not found' }, 404);
+    try {
+      return c.json(await launchd.logs(c.req.param('label')));
+    } catch (e) {
+      return launchdErr(c, e);
+    }
+  });
+
+  api.post('/launchd/jobs/:label/:op{enable|disable|kickstart|restart}', async (c) => {
+    if (!launchd) return c.json({ error: 'not found' }, 404);
+    const label = c.req.param('label');
+    const op = c.req.param('op');
+    try {
+      if (op === 'enable' || op === 'disable') await launchd.setEnabled(label, op === 'enable');
+      else await launchd.kickstart(label, op === 'restart');
+      return c.json({ ok: true });
+    } catch (e) {
+      return launchdErr(c, e);
+    }
+  });
+
+  /** 改显示名(只写璇玑库)与 / 或 执行时间(备份后改写 plist 并重新加载) */
+  api.patch('/launchd/jobs/:label', async (c) => {
+    if (!launchd) return c.json({ error: 'not found' }, 404);
+    const body = await c.req.json().catch(() => ({}));
+    const label = c.req.param('label');
+    try {
+      let backup: string | undefined;
+      if (typeof body.cron === 'string') backup = (await launchd.setSchedule(label, body.cron)).backup;
+      if (body.alias !== undefined) await launchd.setAlias(label, typeof body.alias === 'string' ? body.alias : null);
+      return c.json({ ok: true, backup });
+    } catch (e) {
+      return launchdErr(c, e);
+    }
+  });
+
+  /** 执行时间输入框的实时预览;target=launchd 附加 launchd 的编辑约束 */
+  api.get('/cron/preview', async (c) => {
+    const expr = c.req.query('expr') ?? '';
+    const target = c.req.query('target') === 'launchd' ? 'launchd' : 'xuanji';
+    return c.json(previewCron(expr, target));
   });
 
   // ---------- 验收面板(Acceptance Runbook)----------

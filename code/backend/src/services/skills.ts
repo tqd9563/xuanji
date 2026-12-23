@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { scanSkills } from '../adapters/claude-dir.js';
+import { reconcileSlashCatalog } from './slash-commands.js';
 import { lookupUsage, maybeRefreshSkillUsage, skillUsageMap } from './skill-usage.js';
 import type { Storage } from '../storage/db.js';
 import type { Skill } from '../types.js';
@@ -27,4 +28,13 @@ export async function listSkills(storage?: Storage): Promise<Skill[]> {
 
 export function invalidateSkillsCache() {
   cached = null;
+}
+
+/**
+ * 按磁盘技能现状修正斜杠命令兜底目录(见 slash-commands.reconcileSlashCatalog)。
+ * 技能启停接口与 skills 目录 watcher 都走这里;后端启动时调一次建立基线。
+ */
+export async function syncSlashCatalogWithSkills(): Promise<void> {
+  invalidateSkillsCache();
+  reconcileSlashCatalog(await listSkills());
 }

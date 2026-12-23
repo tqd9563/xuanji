@@ -65,6 +65,20 @@ export interface LarkPrefs {
   push: 'locked' | 'off';
 }
 
+/** 委派外部 agent(设置 › 委派)。连通测试的结果不在这里:那是事实不是偏好,存 meta 单独键 */
+export interface DelegatePrefs {
+  gemini: {
+    /** 允许点名 @gemini */
+    enabled: boolean;
+    /** 默认模型;空串 = 跟随 Gemini CLI 自己的配置 */
+    model: string;
+  };
+  /** 一条点名消息之内,对同一个 agent 最多成功委派几次 */
+  maxCalls: 1 | 2 | 3 | 5;
+  /** 单次委派的硬超时(分钟) */
+  timeoutMin: 5 | 15 | 30;
+}
+
 export interface AccountPrefs {
   /** 新会话默认模型;空串 = 沿用上次用过的 */
   model: string;
@@ -88,6 +102,7 @@ export interface AccountPrefs {
   monitor: MonitorPrefs;
   terminal: TerminalPrefs;
   lark: LarkPrefs;
+  delegate: DelegatePrefs;
 }
 
 /** 与前端 Dispatch 的既有默认值保持一致:权限免审批、模型与目录沿用上次 */
@@ -112,7 +127,22 @@ export const DEFAULT_PREFS: AccountPrefs = {
   terminal: { cwdMode: 'session', navMode: 'keep' },
   // 默认关:未登记机器人凭证时开着只会反复报「未配置」
   lark: { enabled: false, push: 'locked' },
+  // 阶段 0 实测三次任务耗时 81s–450s,15 分钟留有余量;2 次够做一轮复核或返工
+  delegate: { gemini: { enabled: true, model: '' }, maxCalls: 2, timeoutMin: 15 },
 };
+
+const MAX_CALLS = [1, 2, 3, 5] as const;
+const TIMEOUTS = [5, 15, 30] as const;
+
+function sanitizeDelegate(input: unknown, base: DelegatePrefs): DelegatePrefs {
+  const d = (input ?? {}) as Partial<DelegatePrefs>;
+  const g = (d.gemini ?? {}) as Partial<DelegatePrefs['gemini']>;
+  return {
+    gemini: { enabled: bool(g.enabled, base.gemini.enabled), model: str(g.model, base.gemini.model, 80).trim() },
+    maxCalls: pick(d.maxCalls, MAX_CALLS, base.maxCalls),
+    timeoutMin: pick(d.timeoutMin, TIMEOUTS, base.timeoutMin),
+  };
+}
 
 const INTERVALS = [5, 10, 30, 60] as const;
 const DEBOUNCES = [1, 2, 3] as const;
@@ -203,6 +233,7 @@ export function sanitize(input: unknown, base: AccountPrefs = DEFAULT_PREFS): Ac
     monitor: sanitizeMonitor(o.monitor, base.monitor),
     terminal: sanitizeTerminal(o.terminal, base.terminal),
     lark: sanitizeLark(o.lark, base.lark),
+    delegate: sanitizeDelegate(o.delegate, base.delegate),
   };
 }
 
@@ -228,6 +259,11 @@ export function writePrefs(storage: Storage, patch: unknown): AccountPrefs {
     monitor: { ...cur.monitor, ...(p.monitor ?? {}) },
     terminal: { ...cur.terminal, ...(p.terminal ?? {}) },
     lark: { ...cur.lark, ...(p.lark ?? {}) },
+    delegate: {
+      ...cur.delegate,
+      ...(p.delegate ?? {}),
+      gemini: { ...cur.delegate.gemini, ...(p.delegate?.gemini ?? {}) },
+    },
   };
   const next = sanitize(merged, cur);
   storage.setMeta(META_KEY, JSON.stringify(next));

@@ -3,6 +3,7 @@
  * launchd 常驻安装/卸载(macOS LaunchAgent):
  *   node scripts/install-launchd.mjs           # 生成 plist + 加载(开机自启 + 崩溃拉起)
  *   node scripts/install-launchd.mjs --uninstall
+ *   node scripts/install-launchd.mjs --print    # 只打印将生成的 plist
  *
  * plist 按本机环境生成(node 绝对路径、项目路径、含 claude CLI 的 PATH),不入库。
  */
@@ -35,7 +36,18 @@ if (process.argv.includes('--uninstall')) {
   process.exit(0);
 }
 
-const nodeBin = process.execPath;
+// 优先写不带版本号的固定入口 ~/.local/node(全局规则 R9):升级 Node 只切软链,不用重装 plist。
+// 仅当固定入口正是当前运行的这份 Node 时才用它,否则照实写 process.execPath,
+// 免得 plist 指向一份没验证过的 Node。
+const stableNode = path.join(os.homedir(), '.local', 'node', 'bin', 'node');
+const sameFile = (a, b) => {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch {
+    return false;
+  }
+};
+const nodeBin = sameFile(stableNode, process.execPath) ? stableNode : process.execPath;
 const tsxCli = path.join(backendDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 if (!fs.existsSync(tsxCli)) {
   console.error('未找到 tsx,请先在 code/backend 执行 pnpm install');
@@ -83,6 +95,19 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>
 `;
+
+if (process.argv.includes('--print')) {
+  process.stdout.write(plist); // 只看将要写入的内容,不落盘、不动服务
+  process.exit(0);
+}
+
+// 换 Node 版本后 native 模块要重编;加载不了就别动正在跑的服务
+try {
+  execFileSync(nodeBin, ['-e', "new (require('better-sqlite3'))(':memory:').close()"], { cwd: backendDir, stdio: 'pipe' });
+} catch {
+  console.error(`better-sqlite3 在 ${process.version} 下加载失败,服务未改动。先执行:pnpm rebuild better-sqlite3`);
+  process.exit(1);
+}
 
 fs.writeFileSync(plistPath, plist);
 launchctl(['bootout', `gui/${uid}/${LABEL}`], true); // 旧实例先退场

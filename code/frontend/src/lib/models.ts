@@ -74,12 +74,19 @@ function familyOf(m: ModelOption): string | null {
  * 钉死版本的完整 id 行(claude-fable-5-1、claude-opus-4-8…)。同家族已有别名行时,完整 id 行
  * 属于「旧版本」,不进默认列表,只在搜索时出现(见 olderModels);家族没有别名行时
  * (如 2.1.280 目录里的 `claude-fable-5-1[1m]`)它就是该家族唯一入口,照常显示。
+ *
+ * 例外「上一代」:CLI 2.1.354 起,家族换代后会把上一代钉死行紧跟在别名行下面
+ * (`opus`→5.6 下面紧跟 `claude-opus-5-5`),这一行照常显示 —— 换代后用户常要在新旧两代间对比切换。
+ * 判定只看「紧跟在同家族别名行之后」,顺序沿用 CLI 原序,不自行按版本号排。
  */
 export function primaryModels(catalog: ModelOption[]): ModelOption[] {
-  const aliased = new Set(
-    catalog.filter((m) => m.value !== DEFAULT_MODEL && !looksLikeModelId(m.value)).map(familyOf).filter(Boolean),
-  );
-  return catalog.filter((m) => !looksLikeModelId(m.value) || !aliased.has(familyOf(m)));
+  const isAlias = (m: ModelOption | undefined) => !!m && m.value !== DEFAULT_MODEL && !looksLikeModelId(m.value);
+  const aliased = new Set(catalog.filter(isAlias).map(familyOf).filter(Boolean));
+  return catalog.filter((m, i) => {
+    if (!looksLikeModelId(m.value) || !aliased.has(familyOf(m))) return true;
+    const prev = catalog[i - 1];
+    return isAlias(prev) && familyOf(prev!) === familyOf(m);
+  });
 }
 
 /** 被 primaryModels 收起的旧版本行(搜索时才出现) */
@@ -113,17 +120,43 @@ export function defaultEffortOf(catalog: ModelOption[], v: string): string | und
   return real.includes('opus') ? 'low' : undefined;
 }
 
+/**
+ * 角标:后端按「真实 id 去掉 [1m]、小写」为键记 new / latest(services/models.ts)。
+ * 目录刷新后新出现的模型标 new,选用一次转 latest,下一批新模型出现时整表替换。
+ * `default` 行不挂角标:它只是「CLI 当前默认」的指针,不是一个新模型。
+ */
+export type ModelBadge = 'new' | 'latest';
+export type ModelBadges = Record<string, ModelBadge>;
+
+export const modelKey = (id: string) => id.trim().toLowerCase().replace(/\[1m\]$/, '');
+
+export function badgeOf(catalog: ModelOption[], badges: ModelBadges, v: string): ModelBadge | undefined {
+  if (v === DEFAULT_MODEL) return undefined;
+  const hit = findModel(catalog, v);
+  return badges[modelKey(hit?.resolvedModel ?? hit?.value ?? v)];
+}
+
 /** 目录(后端缓存 → 兜底);挂载时取一次,`refresh` 让调用方在会话 init 后再拉(CLI 可能刚升级) */
-export function useModelCatalog(): { models: ModelOption[]; fromServer: boolean; refresh: () => void } {
+export function useModelCatalog(): {
+  models: ModelOption[];
+  fromServer: boolean;
+  refresh: () => void;
+  badges: ModelBadges;
+  /** 用户选用了某行:挂着 new 的转 latest(后端落库,本地立即更新) */
+  markUsed: (v: string) => void;
+} {
   const [models, setModels] = useState<ModelOption[]>(FALLBACK_MODELS);
   const [fromServer, setFromServer] = useState(false);
+  const [badges, setBadges] = useState<ModelBadges>({});
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     void api
       .models()
       .then((r) => {
-        if (!alive || !r.models.length) return;
+        if (!alive) return;
+        setBadges(r.badges ?? {});
+        if (!r.models.length) return;
         setModels(r.models);
         setFromServer(true);
       })
@@ -132,5 +165,12 @@ export function useModelCatalog(): { models: ModelOption[]; fromServer: boolean;
       alive = false;
     };
   }, [tick]);
-  return { models, fromServer, refresh: () => setTick((t) => t + 1) };
+  const markUsed = (v: string) => {
+    if (badgeOf(models, badges, v) !== 'new') return;
+    const hit = findModel(models, v);
+    const id = hit?.resolvedModel ?? hit?.value ?? v;
+    setBadges((b) => ({ ...b, [modelKey(id)]: 'latest' }));
+    void api.modelUsed(id).then((r) => setBadges(r.badges)).catch(() => {});
+  };
+  return { models, fromServer, refresh: () => setTick((t) => t + 1), badges, markUsed };
 }

@@ -263,6 +263,7 @@ export async function parseReplay(jsonlPath: string, sessionId: string): Promise
           } else if (block?.type === 'tool_use') {
             events.push({
               kind: 'tool',
+              id: typeof block.id === 'string' ? block.id : undefined,
               name: String(block.name ?? 'unknown'),
               input: compactInput(block.input),
             });
@@ -389,6 +390,8 @@ export interface RawUsageRecord {
   cacheCreation: number;
   cacheRead: number;
   output: number;
+  /** 记录自身时间戳(ms);转录里缺失或无法解析时为 undefined */
+  ts?: number;
 }
 
 /**
@@ -413,8 +416,8 @@ export async function extractUsage(jsonlPath: string, sinceMs?: number, untilMs?
       if (j.type !== 'assistant') continue;
       const u = j.message?.usage;
       if (!u || typeof u.output_tokens !== 'number') continue;
+      const ts = typeof j.timestamp === 'string' ? Date.parse(j.timestamp) : NaN;
       if (sinceMs !== undefined || untilMs !== undefined) {
-        const ts = typeof j.timestamp === 'string' ? Date.parse(j.timestamp) : NaN;
         if (!Number.isFinite(ts)) continue; // 开了时间过滤但无时间戳:不计入
         if (sinceMs !== undefined && ts < sinceMs) continue;
         if (untilMs !== undefined && ts > untilMs) continue;
@@ -426,6 +429,7 @@ export async function extractUsage(jsonlPath: string, sinceMs?: number, untilMs?
         cacheCreation: u.cache_creation_input_tokens ?? 0,
         cacheRead: u.cache_read_input_tokens ?? 0,
         output: u.output_tokens ?? 0,
+        ts: Number.isFinite(ts) ? ts : undefined,
       });
     } catch {
       /* skip */

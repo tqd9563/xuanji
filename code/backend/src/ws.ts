@@ -11,7 +11,7 @@ import chokidar from 'chokidar';
 import { WebSocketServer, WebSocket } from 'ws';
 import { config } from './config.js';
 import { invalidateMemoryCache } from './services/memories.js';
-import { invalidateSkillsCache } from './services/skills.js';
+import { invalidateSkillsCache, syncSlashCatalogWithSkills } from './services/skills.js';
 import { invalidateUsageCache } from './services/usage.js';
 import { canResume, createDispatch, getDispatch, parseEffort, type DispatchSession } from './services/dispatch.js';
 import { bgDispatch } from './adapters/agents-cli.js';
@@ -67,10 +67,12 @@ export function attachWs(server: Server, storage: Storage, sysmon?: SysmonSample
     timers.set(
       scope,
       setTimeout(() => {
-        if (scope === 'skills') invalidateSkillsCache();
         if (scope === 'memories') invalidateMemoryCache();
         if (scope === 'history') invalidateUsageCache();
-        broadcast({ type: 'changed', scope, at: Date.now() });
+        const send = () => broadcast({ type: 'changed', scope, at: Date.now() });
+        // skills:先把斜杠命令兜底目录修正完再广播,前端收到后重拉就是新的
+        if (scope === 'skills') void syncSlashCatalogWithSkills().catch(() => invalidateSkillsCache()).finally(send);
+        else send();
       }, 500),
     );
   };
@@ -81,6 +83,9 @@ export function attachWs(server: Server, storage: Storage, sysmon?: SysmonSample
       .on('all', () => notify(scope))
       .on('error', () => {/* watch 失败静默,前端有轮询兜底 */});
   };
+
+  // 技能启用态基线:之后的启停才知道「谁翻转了」,据此修正斜杠命令兜底目录
+  void syncSlashCatalogWithSkills().catch(() => {});
 
   watch(path.join(config.claudeDir, 'history.jsonl'), 'history', 0);
   watch(path.join(config.claudeDir, 'skills'), 'skills', 1);
@@ -242,7 +247,7 @@ export function attachWs(server: Server, storage: Storage, sysmon?: SysmonSample
               if (typeof msg.cwd !== 'string' || typeof msg.prompt !== 'string') {
                 return send({ ev: 'error', message: 'bg 需要 cwd 与 prompt' });
               }
-              const r = await bgDispatch(msg.cwd, msg.prompt);
+              const r = await bgDispatch(msg.cwd, msg.prompt, typeof msg.name === 'string' ? msg.name.trim() : undefined);
               send({ ev: 'bg-dispatched', ok: r.ok, output: r.output });
               break;
             }

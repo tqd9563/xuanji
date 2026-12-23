@@ -47,7 +47,7 @@ client → server:
 - `{op:'attach', dispatchId}` 重连并回放事件
 
 server → client(DispatchEvent):
-`init`(sessionId/model) · `status`(working/awaiting-permission/idle/ended) · `delta`(打字机增量) · `assistant`(定稿文本) · `tool` / `tool-result` · `permission-request` / `permission-resolved` · `result`(costUsd/contextPct) · `rate-limit`(five_hour/seven_day 利用率,来自 SDK rate_limit_event) · `user-echo` · `forked`(bg 会话分叉续接:from/to) · `bg-dispatched` · `error`(子进程异常退出时附 stderr 尾部)
+`init`(sessionId/model) · `status`(working/awaiting-permission/idle/ended) · `delta`(打字机增量) · `assistant`(定稿文本) · `tool` / `tool-result` · `permission-request` / `permission-resolved` · `result`(costUsd/contextPct) · `rate-limit`(seven_day / model_weekly 利用率,来自 usage 控制请求与 SDK rate_limit_event;five_hour 已随 Claude 取消 5 小时会话窗口停止下发) · `user-echo` · `forked`(bg 会话分叉续接:from/to) · `bg-dispatched` · `error`(子进程异常退出时附 stderr 尾部)
 
 派发会话完成/等待审批时,后端经 osascript 直发 macOS 横幅(仅璇玑派发的会话)。
 

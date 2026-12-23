@@ -10,12 +10,16 @@ import type {
   ResolvedWorkdir,
   ScheduledJob,
   ScheduledRun,
+  LaunchdJob,
+  LaunchdLogTail,
+  CronPreview,
   SessionsBoard,
   Skill,
   Todo,
   Prompt,
   UsageRange,
   UsageReport,
+  WeeklyUsageReport,
   WeeklyDraft,
   WeeklyReview,
   WorklogCard,
@@ -23,9 +27,16 @@ import type {
   TermInfo,
   TermSessionInfo,
   LarkStatus,
+  NotifyBot,
+  NotifyBotsList,
+  NotifyVerifyResult,
+  DelegationView,
+  DelegateOverview,
+  DelegateTestStep,
 } from './types';
 import type { SlashCmdInfo } from '@/lib/slash';
-import type { ModelOption } from '@/lib/models';
+import type { ModelBadges, ModelOption } from '@/lib/models';
+import type { UpdateJob } from './types';
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path);
@@ -50,16 +61,39 @@ export const api = {
   slashCommands: () => get<{ cmds: SlashCmdInfo[]; fresh: boolean; uses?: Record<string, number> }>('/api/slash-commands'),
   /** 账户级偏好(跨设备):派发默认值与通知范围。外观/快捷键在前端 localStorage,不走这里 */
   /** 模型目录(CLI /model 面板那份,后端缓存);models 为空 = 还没拉到,前端走兜底 */
-  models: () => get<{ models: ModelOption[]; cliVersion: string | null; at: number }>('/api/models'),
+  models: () => get<{ models: ModelOption[]; cliVersion: string | null; at: number; badges?: ModelBadges }>('/api/models'),
+  /** 选用了某模型(真实 id):new → latest */
+  modelUsed: (model: string) => mutate<{ badges: ModelBadges }>('/api/models/used', 'POST', { model }),
+  /** /update:发起升级(已有任务在跑则返回那一个),之后按 id 轮询 */
+  startUpdate: () => mutate<UpdateJob>('/api/update', 'POST', {}),
+  updateJob: (id: number) => get<UpdateJob>(`/api/update/${id}`),
   prefs: () => get<{ prefs: AccountPrefs }>('/api/prefs'),
   putPrefs: (patch: Partial<AccountPrefs>) =>
     mutate<{ prefs: AccountPrefs }>('/api/prefs', 'PUT', patch),
   /* 飞书中控(设置 › 飞书) */
   larkStatus: () => get<LarkStatus>('/api/lark/status'),
+  /** 某个 Claude 会话的全部委派(历史回看;实时更新走派发通道的 delegate 事件) */
+  delegations: (sessionId: string) =>
+    get<{ delegations: DelegationView[] }>(`/api/delegations?sessionId=${encodeURIComponent(sessionId)}`),
+  delegationDraft: (id: string) => get<{ path: string; content: string }>(`/api/delegations/${encodeURIComponent(id)}/draft`),
+  delegateOverview: () => get<DelegateOverview>('/api/delegate/overview'),
+  /** 连通与只读测试的一步;要真的起一次外部 agent,单步十几秒 */
+  delegateTest: (id: string, step: 'access' | 'probe') =>
+    mutate<DelegateTestStep>(`/api/delegate/agents/${encodeURIComponent(id)}/test`, 'POST', { step }),
   larkReconnect: () => mutate<LarkStatus>('/api/lark/reconnect', 'POST', {}),
   larkBindCode: () => mutate<{ code: string; expiresAt: number }>('/api/lark/bind-code', 'POST', {}),
   larkUnbind: () => mutate<{ ok: boolean }>('/api/lark/owner', 'DELETE', {}),
   larkTest: () => mutate<{ ok: boolean; error?: string }>('/api/lark/test', 'POST', {}),
+  /* 通知机器人(设置 › 飞书 › 通知机器人;定时任务的飞书通知通道) */
+  notifyBots: () => get<NotifyBotsList>('/api/lark/notify-bots'),
+  notifyBotVerify: (appId: string, appSecret?: string) =>
+    mutate<NotifyVerifyResult>('/api/lark/notify-bots/verify', 'POST', { appId, appSecret }),
+  notifyBotDiscard: (appId: string) => mutate<{ ok: boolean }>('/api/lark/notify-bots/discard', 'POST', { appId }),
+  notifyBotAdd: (appId: string) => mutate<{ bot: NotifyBot }>('/api/lark/notify-bots', 'POST', { appId }),
+  notifyBotRemove: (id: string) => mutate<NotifyBotsList>(`/api/lark/notify-bots/${id}`, 'DELETE', {}),
+  notifyBotDefault: (id: string) => mutate<NotifyBotsList>(`/api/lark/notify-bots/${id}/default`, 'POST', {}),
+  notifyBotTest: (id: string) => mutate<{ ok: boolean; error?: string }>(`/api/lark/notify-bots/${id}/test`, 'POST', {}),
+  notifyBotBind: (id: string) => mutate<{ code: string; expiresAt: number }>(`/api/lark/notify-bots/${id}/bind`, 'POST', {}),
   termInfo: () => get<TermInfo>('/api/terminal/info'),
   termCreate: (body: { cwd?: string; cols?: number; rows?: number }) =>
     mutate<{ session: TermSessionInfo }>('/api/terminal/sessions', 'POST', body),
@@ -107,6 +141,7 @@ export const api = {
     return get<{ cards: WorklogCard[] }>(`/api/worklog${qs ? `?${qs}` : ''}`);
   },
   usage: (range: UsageRange = 'today') => get<UsageReport>(`/api/usage?range=${range}`),
+  weeklyUsage: () => get<WeeklyUsageReport>('/api/weekly-usage'),
   // ---------- 待办 ----------
   todos: () => get<{ todos: Todo[] }>('/api/todos'),
   /** cwd 传绝对路径(界面已选好)或短名(外部脚本手打),后端统一宽松匹配 */
@@ -142,6 +177,7 @@ export const api = {
   handoff: (sessionId: string) =>
     mutate<{ summary: string; from: string }>('/api/dispatch/handoff', 'POST', { sessionId }),
   openUrl: (url: string) => mutate<{ ok: boolean }>('/api/open-url', 'POST', { url }),
+  openLocalHtml: (path: string) => mutate<{ ok: boolean }>('/api/open-local-html', 'POST', { path }),
   closeSession: (sessionId: string) =>
     mutate<{ ok: boolean; ended: boolean }>(`/api/sessions/${sessionId}/close`, 'POST', { confirm: true }),
   closedSessions: (cwd?: string) =>
@@ -174,6 +210,7 @@ export const api = {
     maxBudgetUsd?: number;
     runAt?: number;
     cronExpr?: string;
+    notifyBot?: string;
   }) => mutate<{ job: ScheduledJob }>('/api/schedules', 'POST', input),
   updateSchedule: (
     id: string,
@@ -186,6 +223,7 @@ export const api = {
       maxBudgetUsd: number | null;
       runAt: number | null;
       cronExpr: string | null;
+      notifyBot: string;
     }>,
   ) => mutate<{ job: ScheduledJob }>(`/api/schedules/${id}`, 'PATCH', patch),
   deleteSchedule: (id: string) => mutate<{ ok: boolean }>(`/api/schedules/${id}`, 'DELETE', {}),
@@ -195,6 +233,16 @@ export const api = {
   pauseSchedule: (id: string) => mutate<{ ok: boolean }>(`/api/schedules/${id}/pause`, 'POST', {}),
   resumeSchedule: (id: string) => mutate<{ ok: boolean }>(`/api/schedules/${id}/resume`, 'POST', {}),
   cancelSchedule: (id: string) => mutate<{ ok: boolean }>(`/api/schedules/${id}/cancel`, 'POST', {}),
+  /** launchd 任务(铁律 2 例外⑤);error 非空 = launchctl 读取失败,璇玑任务不受影响 */
+  launchdJobs: () => get<{ jobs: LaunchdJob[]; match: string; error?: string }>('/api/launchd/jobs'),
+  launchdLogs: (label: string) =>
+    get<{ out: LaunchdLogTail | null; err: LaunchdLogTail | null }>(`/api/launchd/jobs/${encodeURIComponent(label)}/logs`),
+  launchdOp: (label: string, op: 'enable' | 'disable' | 'kickstart' | 'restart') =>
+    mutate<{ ok: boolean }>(`/api/launchd/jobs/${encodeURIComponent(label)}/${op}`, 'POST', {}),
+  updateLaunchd: (label: string, patch: { cron?: string; alias?: string | null }) =>
+    mutate<{ ok: boolean; backup?: string }>(`/api/launchd/jobs/${encodeURIComponent(label)}`, 'PATCH', patch),
+  cronPreview: (expr: string, target: 'launchd' | 'xuanji') =>
+    get<CronPreview>(`/api/cron/preview?expr=${encodeURIComponent(expr)}&target=${target}`),
 };
 
 /** ws 变更订阅:scope 变化时回调,前端据此重取对应资源 */

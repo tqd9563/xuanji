@@ -1,0 +1,49 @@
+gui/501/com.lilith.feishu-claude = {
+	active count = 1
+	path = /Users/u/Library/LaunchAgents/com.lilith.feishu-claude.plist
+	type = LaunchAgent
+	state = running
+
+	program = /Users/u/feishu-claude/code/.venv/bin/python
+	arguments = {
+		/Users/u/feishu-claude/code/.venv/bin/python
+		-m
+		app.main
+	}
+
+	working directory = /Users/u/feishu-claude/code
+
+	stdout path = /Users/u/Library/Logs/feishu-claude/launchd.out.log
+	stderr path = /Users/u/Library/Logs/feishu-claude/launchd.err.log
+
+
+
+	domain = gui/501 [100004]
+	asid = 100004
+	minimum runtime = 30
+	exit timeout = 5
+	runs = 2
+	pid = 86706
+	immediate reason = inefficient
+	forks = 7
+	execs = 1
+	initialized = 1
+	trampolined = 1
+	started suspended = 0
+	proxy started suspended = 0
+	last terminating signal = Terminated: 15
+
+	spawn type = daemon (3)
+	jetsam priority = 40
+	jetsam memory limit (active) = (unlimited)
+	jetsam memory limit (inactive) = (unlimited)
+	jetsamproperties category = daemon
+	jetsam thread limit = 32
+	cpumon = default
+	probabilistic guard malloc policy = {
+		activation rate = 1/1000
+		sample rate = 1/0
+	}
+
+	properties = keepalive | runatload | inferred program | managed LWCR | has LWCR
+}

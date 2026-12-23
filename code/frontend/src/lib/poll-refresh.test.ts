@@ -54,6 +54,28 @@ describe('/rename 成功后必须调用 refreshPoll(api.sessions)', () => {
     const after = src.slice(i, i + 400);
     expect(after).toContain('refreshPoll(api.sessions)');
   });
+  // 重启后点开旧会话走续接入口,id 在 sessCtx 里,d.sessionId 要等发出第一条消息才有值;
+  // 改名只写璇玑库、不需要活的 SDK 进程,只认 d.sessionId 会误报「会话尚未开始」
+  it('改名用 panelSessionId,不只认 d.sessionId', () => {
+    const block = src.slice(src.indexOf("/^\\/rename\\b/.test(text)"), src.indexOf('await api.renameSession('));
+    expect(block.length).toBeGreaterThan(0);
+    expect(block).toContain('panelSessionId');
+    expect(src).not.toContain('api.renameSession(d.sessionId');
+  });
+  // 全新会话发第一条消息前没有 id:名字先暂存,拿到 id 后自动落库,不再拒绝
+  it('没有会话 id 时暂存名字而不是拒绝', () => {
+    const start = src.indexOf('if (!renameId) {');
+    expect(start).toBeGreaterThan(-1);
+    expect(src.slice(start, src.indexOf('await api.renameSession('))).toContain('setPendingName(newName)');
+    expect(src).not.toContain('发送第一条消息后再改名');
+  });
+  it('拿到 id 后落库并刷新看板;离开会话时作废,不带进下一个会话', () => {
+    const save = src.indexOf('.renameSession(sid, pendingName)');
+    expect(save).toBeGreaterThan(-1);
+    expect(src.slice(save, save + 120)).toContain('refreshPoll(api.sessions)');
+    const leave = src.indexOf('const leaveSession = () => {');
+    expect(src.slice(leave, src.indexOf('\n  };', leave))).toContain('setPendingName(null)');
+  });
 });
 
 describe('sharedFetch 同 fetcher 并发合流', () => {

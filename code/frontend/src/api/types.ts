@@ -52,7 +52,7 @@ export interface AgentSession {
 export type ReplayEvent =
   | { kind: 'user'; text: string; ts?: string }
   | { kind: 'assistant'; text: string; model?: string; ts?: string }
-  | { kind: 'tool'; name: string; input: string; output?: string; isError?: boolean }
+  | { kind: 'tool'; id?: string; name: string; input: string; output?: string; isError?: boolean }
   | { kind: 'raw'; type: string; json: string }
   | {
       /** PR/MR 链接:同一 URL 的多条 pr-link 事件已在 adapter 合并成一条 */
@@ -195,8 +195,9 @@ export interface UsageReport {
   totalCostUsd: number;
   totalTokens: TokenTotals;
   /**
-   * 噪音(multica 侧)汇总:只给类别总量,用于「开发 vs multica」对比。
-   * scan = multica workspaces + narrate 叙述会话;biz-events = 业务事件抽取
+   * 自动化侧汇总:只给类别总量,用于「开发 vs 自动化」对比。
+   * scan = multica workspaces + narrate 叙述会话;biz-events = 业务事件抽取;
+   * xiezhi = 黑产挖掘;lark-bot = 飞书机器人;strategy-doc = 策略文档(etl pre-push 钩子)
    */
   noise: {
     costUsd: number;
@@ -321,7 +322,43 @@ export interface ScheduledJob {
   /** resultSessionId 对应的派发会话仍在后端进程内时的 dispatchId(可 attach 接回);否则 null */
   liveDispatchId?: string | null;
   nextRunAt: number | null;
+  /** 飞书通知机器人 id('xuanji' 或 app_id)或 'none' */
+  notifyBot: string;
 }
+
+/** 本机 launchd 任务(后端 LaunchdJob 的镜像) */
+export interface LaunchdJob {
+  label: string;
+  name: string;
+  alias: string | null;
+  kind: 'cron' | 'daemon';
+  cron: string | null;
+  scheduleText: string | null;
+  on: boolean;
+  loaded: boolean;
+  running: boolean;
+  pid: number | null;
+  runs: number | null;
+  lastExit: number | null;
+  lastSignal: string | null;
+  nextRunAt: number | null;
+  program: string;
+  cwd: string | null;
+  plistPath: string;
+  outPath: string | null;
+  errPath: string | null;
+}
+
+export interface LaunchdLogTail {
+  path: string;
+  exists: boolean;
+  text: string;
+  mtime: number | null;
+}
+
+export type CronPreview =
+  | { ok: true; summary: string; ticks: string[]; entries: number; nextRunAt: number | null }
+  | { ok: false; error: string };
 
 export interface ScheduledRun {
   id: number;
@@ -414,6 +451,82 @@ export interface AccountPrefs {
   monitor: MonitorPrefs;
   terminal: TerminalPrefs;
   lark: LarkPrefs;
+  delegate: DelegatePrefs;
+}
+
+/** 委派外部 agent(账户):与后端 services/prefs.ts 的 DelegatePrefs 对应 */
+export interface DelegatePrefs {
+  gemini: { enabled: boolean; model: string };
+  maxCalls: 1 | 2 | 3 | 5;
+  timeoutMin: 5 | 15 | 30;
+}
+
+/** 委派过程记录的一行:与后端 services/delegate/delegate.ts 的 LogEntry 对应 */
+export interface DelegationLogEntry {
+  t: number;
+  id: string;
+  name: string;
+  detail: string;
+  ok: boolean | null;
+  why?: string;
+}
+
+/** 委派视图:派发通道的 delegate 事件与 GET /api/delegations 共用,对应后端 DelegationView */
+export interface DelegationView {
+  id: string;
+  threadId: string;
+  round: number;
+  toolUseId: string | null;
+  agent: string;
+  agentLabel: string;
+  scene: string;
+  state: 'running' | 'ok' | 'failed' | 'aborted' | 'refused';
+  failure: string | null;
+  message: string | null;
+  userText: string;
+  brief: string;
+  startedAt: number;
+  durationMs: number;
+  toolCalls: number;
+  model: string | null;
+  log: DelegationLogEntry[];
+  answer: string | null;
+  answerBytes: number | null;
+  answerPath: string | null;
+  draft: { path: string; lines: number } | null;
+}
+
+export interface DelegateAgentStatus {
+  id: string;
+  label: string;
+  installed: boolean;
+  path: string | null;
+  version: string | null;
+  enabled: boolean;
+  model: string;
+  defaultModel: string | null;
+  models: string[];
+  lastTest: { at: number; ok: boolean; failed: 'auth' | 'read' | 'probe' | null } | null;
+}
+
+/** GET /api/delegate/overview */
+export interface DelegateOverview {
+  agents: DelegateAgentStatus[];
+  pending: { id: string; label: string; version: string | null }[];
+  stats: { dir: string | null; count: number; bytes: number } | null;
+  /** 后端整体关闭了委派(XUANJI_DELEGATE=off) */
+  off?: boolean;
+}
+
+export interface DelegateTestCheck {
+  ok: boolean;
+  detail: string;
+}
+export interface DelegateTestStep {
+  auth?: DelegateTestCheck;
+  read?: DelegateTestCheck | null;
+  probe?: DelegateTestCheck;
+  disabled?: boolean;
 }
 
 /** 飞书中控(账户):与后端 services/prefs.ts 的 LarkPrefs 对应。白名单不在偏好里,经绑定码写入 */
@@ -433,6 +546,34 @@ export interface LarkStatus {
   push: 'locked' | 'off';
   locked: boolean;
 }
+
+/** 通知机器人(设置 › 飞书 › 通知机器人):与后端 services/lark/notify-bots.ts 的 NotifyBotView 对应 */
+export interface NotifyBot {
+  id: string;
+  appId: string;
+  name: string;
+  avatar: string | null;
+  /** 飞书中控那个「璇玑」,不可移除 */
+  center: boolean;
+  managedProfile: boolean;
+  isDefault: boolean;
+  ready: boolean;
+  recipient?: { openId: string; source: 'center' | 'cli' | 'bind' };
+  binding?: { code: string; expiresAt: number };
+  bindError?: string;
+  testError?: string;
+}
+
+export interface NotifyBotsList {
+  bots: NotifyBot[];
+  defaultId: string;
+  /** 已移除机器人的名字(id → name) */
+  gone: Record<string, string>;
+}
+
+export type NotifyVerifyResult =
+  | { ok: true; appId: string; name: string; avatar: string | null; reused: boolean; profile: string }
+  | { ok: false; code: 'secret' | 'nobot' | 'dup' | 'empty' | 'needSecret' | 'other'; error: string };
 
 /** 全局终端行为(账户):与后端 services/prefs.ts 的 TerminalPrefs 对应;外观属本机,见 lib/terminal.ts */
 export interface TerminalPrefs {
@@ -584,4 +725,62 @@ export interface SideQuestion {
   /** 「存为经验」落下的 memory 文件;null = 未沉淀 */
   memoryFile: string | null;
   createdAt: number;
+}
+
+// ---------- Weekly 用量曲线(后端 /api/weekly-usage) ----------
+
+export interface WeeklyUsageSample {
+  ts: number;
+  all: number;
+  resetsAt?: number;
+  modelName?: string;
+  modelPct?: number;
+  source: 'probe' | 'session';
+}
+
+export interface HourlySessionCost {
+  sessionId: string;
+  title: string;
+  project: string;
+  source: 'web' | 'cron' | 'terminal';
+  costUsd: number;
+}
+
+export interface HourlyUsageBucket {
+  hour: number;
+  totalCostUsd: number;
+  sessionCount: number;
+  top: HourlySessionCost[];
+}
+
+export interface WeeklyUsageReport {
+  now: number;
+  samples: WeeklyUsageSample[];
+  hourly: HourlyUsageBucket[];
+  probe: { failures: number; lastError?: string; lastFailureAt?: number };
+  caliber: string;
+}
+
+/** /update 任务(与后端 services/updater.ts 的 UpdateJob 同形) */
+export type UpdateStepKey = 'cli' | 'sdk' | 'merge' | 'models';
+export type UpdateStepState = 'wait' | 'run' | 'ok' | 'err' | 'skip';
+export interface UpdateStep {
+  key: UpdateStepKey;
+  state: UpdateStepState;
+  from?: string;
+  to?: string;
+  note?: string;
+  error?: string;
+  url?: string;
+  prNumber?: number;
+}
+export interface UpdateJob {
+  id: number;
+  state: 'running' | 'done' | 'failed';
+  startedAt: number;
+  finishedAt?: number;
+  steps: UpdateStep[];
+  newModels: string[];
+  worktree?: string;
+  restartNeeded: boolean;
 }

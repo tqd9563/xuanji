@@ -16,7 +16,7 @@
 
 ### 架构铁律(详见 product-plan.md §3)
 1. 所有非公开格式(session jsonl、jobs/state.json、history.jsonl)的解析只允许存在于 Adapter 层
-2. 只读优先:能只读实现的功能绝不写 `~/.claude`;例外仅四(①② 2026-07-08、③④ 2026-11-27 用户批准):① 经验沉淀模块写 memory md;② 用户在界面显式触发、带二次确认的管理操作(如技能启停 = 在 `skills/` 与 `skills-disabled/` 间移动技能目录,可逆且不改文件内容);③ 插件启停(2026-11-27 用户批准)= 调用 `claude plugin enable/disable` 改 `settings.json` 的 `enabledPlugins`,可逆;④ 经验的编辑与删除(2026-11-27 用户批准)= 用户在经验页显式触发:编辑改写 memory md 并同步 `MEMORY.md` 索引行,保存前校验文件未被别处改动;删除带二次确认,把文件移入 `~/.xuanji/trash/memory/` 并移除索引行,可从回收站恢复;共享经验(指向 `memory-shared/` 的软链)编辑前提示波及的项目,删除默认只卸载本项目的软链
+2. 只读优先:能只读实现的功能绝不写 `~/.claude`;例外仅六(①② 2026-07-08、③④ 2026-11-27、⑤ 2026-12-16、⑥ 2026-12-22 用户批准):① 经验沉淀模块写 memory md;② 用户在界面显式触发、带二次确认的管理操作(如技能启停 = 在 `skills/` 与 `skills-disabled/` 间移动技能目录,可逆且不改文件内容);③ 插件启停(2026-11-27 用户批准)= 调用 `claude plugin enable/disable` 改 `settings.json` 的 `enabledPlugins`,可逆;④ 经验的编辑与删除(2026-11-27 用户批准)= 用户在经验页显式触发:编辑改写 memory md 并同步 `MEMORY.md` 索引行,保存前校验文件未被别处改动;删除带二次确认,把文件移入 `~/.xuanji/trash/memory/` 并移除索引行,可从回收站恢复;共享经验(指向 `memory-shared/` 的软链)编辑前提示波及的项目,删除默认只卸载本项目的软链;⑤ launchd 任务管理(2026-12-16 用户批准,写的是 `~/Library/LaunchAgents` 而非 `~/.claude`,同列于此):只管 label 含 `lilith` 的 LaunchAgent,永远排除 `com.xuanji.backend`;开关 = `launchctl enable/disable` + `bootstrap/bootout`,改执行时间 = 先备份 plist 到 `~/.xuanji/launchd-backup/` 再改写 `StartCalendarInterval` 并重新加载;关闭与改时间都带二次确认;显示名只存璇玑库、不写 plist;⑥ 新模型的自动压缩窗口(2026-12-22 用户批准)= 用户执行 `/update` 且发现新模型时,把 `settings.json` 的 `modelSettings.<模型>.autoCompactWindow` 设为该模型的上下文上限:只补缺、不覆盖已有值,写前备份到 `~/.xuanji/settings-backup/`,原子替换
 3. 会话所有权:终端存活的 interactive 会话只读不接管;web 只 resume 自己派发的/已退出的/blocked 的会话
 
 ### 流程
