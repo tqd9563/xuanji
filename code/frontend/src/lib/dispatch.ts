@@ -139,7 +139,7 @@ export interface StartOpts {
   cwd: string;
   permissionMode: string;
   model?: string;
-  /** 思考深度(low/medium/high/xhigh/max)。只在建会话时生效,SDK 无运行时切换 */
+  /** 思考深度(low/medium/high/xhigh/max)。中途切换走 changeEffort */
   effort?: string;
   resume?: string;
   name?: string;
@@ -170,6 +170,8 @@ export function useDispatch() {
    */
   const [knownSessionId, setKnownSessionId] = useState<string | null>(null);
   const [model, setModel] = useState<string | null>(null);
+  /** 当前会话实际生效的思考深度(后端向 CLI 回读);null = 未知或当前模型不支持 */
+  const [effort, setEffort] = useState<string | null>(null);
   const [costUsd, setCostUsd] = useState(0);
   /** 本轮耗时:startedAt 进 working 时起算(审批等待也算在轮内,与 SDK 的 durationMs 同口径),
    *  lastMs 由 result 事件的权威值定格。状态条读它显示「已用 N」/「本轮 N」。 */
@@ -434,6 +436,15 @@ export function useDispatch() {
         }
         break;
       }
+      case 'effort':
+        setEffort(typeof e.effort === 'string' ? e.effort : null);
+        break;
+      case 'effort-changed': {
+        const lv = typeof e.effort === 'string' ? e.effort : null;
+        setEffort(lv);
+        setItems((prev) => [...prev, { t: 'note', text: lv ? `◈ 思考深度已切换为 ${lv},下一回合生效。` : '◈ 当前模型不支持调整思考深度。' }]);
+        break;
+      }
       case 'model-changed':
         setModel(String(e.model));
         setItems((prev) => [...prev, { t: 'note', text: `⇄ 模型已切换为 ${String(e.model)},下一回合生效。` }]);
@@ -585,6 +596,7 @@ export function useDispatch() {
       // 服务端回放全部事件,先清空避免重复
       setItems([]);
       setStatus({ state: 'none' });
+      setEffort(null); // 换会话:不留上一个会话的档位,回放结束后端会补发
       setCostUsd(0);
       setTurn({ startedAt: null, lastMs: null });
     turnStartRef.current = null;
@@ -623,6 +635,7 @@ export function useDispatch() {
       if (!startedRef.current) {
         startedRef.current = true;
         setStatus({ state: 'working' });
+        setEffort(opts.effort ?? null); // 先按请求值显示,后端随 attached 立刻给出权威值
         ws.send(
           JSON.stringify({
             op: 'start',
@@ -659,6 +672,10 @@ export function useDispatch() {
     wsRef.current?.send(JSON.stringify({ op: 'model', model }));
   }, []);
 
+  const changeEffort = useCallback((level: string) => {
+    wsRef.current?.send(JSON.stringify({ op: 'effort', effort: level }));
+  }, []);
+
   const reset = useCallback(() => {
     seedOffsetRef.current = 0;
     setSeedOffset(0);
@@ -676,6 +693,7 @@ export function useDispatch() {
     setSessionId(null);
     setKnownSessionId(null);
     setModel(null);
+    setEffort(null);
     setCostUsd(0);
     setTurn({ startedAt: null, lastMs: null });
     setChips({ contextPct: null, sevenDayPct: null, sevenDayResetsAt: null, modelWeeklyPct: null, modelWeeklyName: null });
@@ -786,5 +804,5 @@ export function useDispatch() {
   }, []);
 
   const started = startedRef.current;
-  return { items, status, chips, sessionId, model, costUsd, turn, started, attachedHistory, seedOffset, attachLen: attachLenRef.current, attachGen, commands, commandUses, btw, delegations: delegation.views, noteSessionId, send, attach, decide, answer, interrupt, changeModel, reset, pushNote, pushUpdate, seedHistory, askBtw, cancelBtw, markBtwMemory, clearBtwError };
+  return { items, status, chips, sessionId, model, effort, costUsd, turn, started, attachedHistory, seedOffset, attachLen: attachLenRef.current, attachGen, commands, commandUses, btw, delegations: delegation.views, noteSessionId, send, attach, decide, answer, interrupt, changeModel, changeEffort, reset, pushNote, pushUpdate, seedHistory, askBtw, cancelBtw, markBtwMemory, clearBtwError };
 }

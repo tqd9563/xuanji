@@ -48,6 +48,24 @@ describe('decodeProjectDir', () => {
 });
 
 describe('parseReplay', () => {
+  it('effort 取主对话最近一条真实回复的档位,忽略子代理与合成回复', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-effort-'));
+    const f = path.join(dir, 'a.jsonl');
+    const row = (effort: string | undefined, extra: object = {}, model = 'claude-opus-5-6') =>
+      JSON.stringify({ type: 'assistant', effort, ...extra, message: { id: Math.random(), model, content: [{ type: 'text', text: 'x' }] } });
+    const parse = async (...rows: string[]) => {
+      fs.writeFileSync(f, rows.join('\n'));
+      return (await parseReplay(f, SID)).effort;
+    };
+    try {
+      expect(await parse(row('high'), row('low'))).toBe('low');
+      expect(await parse(row('high'), row('max', { isSidechain: true }), row('low', {}, '<synthetic>'))).toBe('high');
+      expect(await parse(row(undefined))).toBeUndefined();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('归一化用户/助手/工具事件,回填 tool_result,未知类型降级 raw,坏行计数', async () => {
     const file = await findSessionFile(FIX, SID);
     expect(file).toBeTruthy();

@@ -13,7 +13,9 @@ import { config } from './config.js';
 import { invalidateMemoryCache } from './services/memories.js';
 import { invalidateSkillsCache, syncSlashCatalogWithSkills } from './services/skills.js';
 import { invalidateUsageCache } from './services/usage.js';
-import { canResume, createDispatch, getDispatch, parseEffort, type DispatchSession } from './services/dispatch.js';
+import { canResume, createDispatch, getDispatch, type DispatchSession } from './services/dispatch.js';
+import { parseEffort } from './services/effort.js';
+import { lastEffortOf } from './services/sessions.js';
 import { bgDispatch } from './adapters/agents-cli.js';
 import type { Storage } from './storage/db.js';
 import { parseInlineImages } from './types.js';
@@ -148,6 +150,8 @@ export function attachWs(server: Server, storage: Storage, sysmon?: SysmonSample
       // 斜杠命令目录单独补发一次:它在 init 后即发出,长会话里会被回放缓冲的裁剪
       // (裁到下一条 user-echo)吃掉,只靠回放的话接回会话就没有联想候选了
       if (s.commands.length) send({ ev: 'commands', cmds: s.commands, uses: s.commandUses });
+      // 思考深度同理:以会话对象上的当前值为准,不靠回放推断
+      send({ ev: 'effort', effort: s.effort });
       // 接回(replayEvents)时附带垫历史元信息:内存缓冲只覆盖 replayBefore 之后的事件
       // (未裁剪 = 进程启动时间;裁过 = 缓冲里第一条事件的时刻),之前的对话要由前端从会话
       // jsonl 回放补齐;全新 start 无更早历史,不带
@@ -191,7 +195,8 @@ export function attachWs(server: Server, storage: Storage, sysmon?: SysmonSample
                 cwd: msg.cwd,
                 permissionMode: msg.permissionMode,
                 model: msg.model || undefined,
-                effort: parseEffort(msg.effort),
+                // 续接时没指明(页面还没读到历史就发了)→ 沿用该会话上次的档位,不落到模型默认
+                effort: parseEffort(msg.effort) ?? (msg.resume ? await lastEffortOf(String(msg.resume)) : undefined),
                 resume: msg.resume || undefined,
                 fork,
                 name: msg.name || undefined,
@@ -243,6 +248,12 @@ export function attachWs(server: Server, storage: Storage, sysmon?: SysmonSample
               if (!session) return send({ ev: 'error', message: '尚未开始会话' });
               if (typeof msg.model === 'string' && msg.model) await session.changeModel(msg.model);
               break;
+            case 'effort': {
+              if (!session) return send({ ev: 'error', message: '尚未开始会话' });
+              const effort = parseEffort(msg.effort);
+              if (effort) await session.changeEffort(effort);
+              break;
+            }
             case 'bg': {
               if (typeof msg.cwd !== 'string' || typeof msg.prompt !== 'string') {
                 return send({ ev: 'error', message: 'bg 需要 cwd 与 prompt' });

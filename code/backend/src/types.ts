@@ -137,6 +137,8 @@ export interface Replay {
   skippedLines: number;
   /** custom-title 事件里的会话名 */
   title?: string;
+  /** 主对话最近一条回复实际使用的思考深度;模型不支持或转录没有该字段时缺省 */
+  effort?: string;
 }
 
 /** 技能触发次数(各窗口计数 + 最近触发);由 session jsonl 重建,非自有数据 */

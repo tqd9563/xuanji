@@ -112,15 +112,6 @@ export function modelDetail(catalog: ModelOption[], v: string): string {
 }
 
 /**
- * 「自动」思考档的落点:opus 系列默认 low(opus 思考本身很深,日常派发 low 已够且更省额度),
- * 其余不下发、交给模型自身默认(通常 high)。判定看解析到的真实 id,别名/手输值同样适用。
- */
-export function defaultEffortOf(catalog: ModelOption[], v: string): string | undefined {
-  const real = modelDetail(catalog, v).toLowerCase();
-  return real.includes('opus') ? 'low' : undefined;
-}
-
-/**
  * 角标:后端按「真实 id 去掉 [1m]、小写」为键记 new / latest(services/models.ts)。
  * 目录刷新后新出现的模型标 new,选用一次转 latest,下一批新模型出现时整表替换。
  * `default` 行不挂角标:它只是「CLI 当前默认」的指针,不是一个新模型。

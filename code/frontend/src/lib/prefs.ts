@@ -156,6 +156,7 @@ import type { AccountPrefs } from '@/api/types';
 export const DEFAULT_ACCOUNT: AccountPrefs = {
   model: '',
   effort: '',
+  autoEffort: 'medium',
   perm: 'bypassPermissions',
   cwd: '',
   // 与后端 DEFAULT_PREFS 对齐;真实默认值(绝对路径)由 /api/prefs 返回后覆盖

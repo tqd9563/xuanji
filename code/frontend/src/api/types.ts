@@ -72,6 +72,8 @@ export interface Replay {
   events: ReplayEvent[];
   skippedLines: number;
   title?: string;
+  /** 主对话最近一条回复实际使用的思考深度 */
+  effort?: string;
 }
 
 /** 技能触发次数(各窗口计数 + 最近触发) */
@@ -441,6 +443,8 @@ export interface NotifyPrefs {
 export interface AccountPrefs {
   model: string;
   effort: string;
+  /** 思考深度选「自动」时落到哪一档 */
+  autoEffort: string;
   perm: string;
   cwd: string;
   /** 「快速提问」目录:新会话未显式选目录时的落点,不绑仓库;空串 = 关闭 */

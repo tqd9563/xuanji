@@ -25,8 +25,11 @@ const ev = (init: Partial<KeyLike>): KeyLike => ({
 });
 
 describe('keymap 表本身', () => {
-  it('每个 action 都有默认键位,没有孤儿', () => {
-    for (const a of KEY_ACTIONS) expect(KEYMAP_DEFAULTS[a.id], a.id).toBeTruthy();
+  it('每个 action 都有默认键位,没有孤儿(行内代码有意留空:⌘E 让给了思考深度)', () => {
+    for (const a of KEY_ACTIONS) {
+      if (a.id === 'dispatch.inlineCode') expect(KEYMAP_DEFAULTS[a.id]).toBe('');
+      else expect(KEYMAP_DEFAULTS[a.id], a.id).toBeTruthy();
+    }
     expect(Object.keys(KEYMAP_DEFAULTS).length).toBe(KEY_ACTIONS.length);
   });
 
@@ -121,6 +124,21 @@ describe('normalizeKeymap', () => {
     expect(m).not.toHaveProperty('gone.action');
     expect(m['dispatch.model']).toBe(KEYMAP_DEFAULTS['dispatch.model']);
     expect(m['sessions.find']).toBe(KEYMAP_DEFAULTS['sessions.find']);
+  });
+
+  it('旧存档里的「行内代码 = ⌘E」作废,不与思考深度撞键', () => {
+    const old: Record<string, string> = { ...KEYMAP_DEFAULTS, 'dispatch.inlineCode': 'mod+e' };
+    delete old['dispatch.effort'];
+    const m = normalizeKeymap(old);
+    expect(m['dispatch.effort']).toBe('mod+e');
+    expect(m['dispatch.inlineCode']).toBe('');
+    expect(findConflict(m, 'mod+e', 'dispatch.effort')).toBeNull();
+  });
+
+  it('迁移不误伤:用户自定义的行内代码键保留;新表里主动绑回 ⌘E 也保留', () => {
+    expect(normalizeKeymap({ 'dispatch.inlineCode': 'mod+k' })['dispatch.inlineCode']).toBe('mod+k');
+    const back = normalizeKeymap({ ...KEYMAP_DEFAULTS, 'dispatch.effort': 'mod+u', 'dispatch.inlineCode': 'mod+e' });
+    expect(back['dispatch.inlineCode']).toBe('mod+e');
   });
 
   it('入参为 null 时给出完整默认表', () => {

@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/api/client';
 import type { LarkStatus, MonitorPrefs } from '@/api/types';
+import { EffortLabel } from './EffortLabel';
 import { DropUp } from '@/components/DropUp';
 import { confirmBox, toast } from '@/components/shared';
 import { Live2dFields } from '@/components/Live2dSettings';
@@ -34,6 +35,7 @@ import {
   formatKeys,
   type ActionId,
 } from '@/lib/keymap';
+import { EFFORT_LEVELS } from '@/lib/effort';
 import { STOW_OPTS, stowLabel } from '@/lib/stow';
 import { modelDetail, modelLabel, primaryModels, useModelCatalog } from '@/lib/models';
 import { WALL_DEFAULTS, type WallState } from '@/lib/wallpaper';
@@ -645,7 +647,7 @@ function TerminalFields({ hit, searching, onGoKeys }: { hit: RowProps['hit']; se
 
 const STOW_TABS = STOW_OPTS.map((v) => ({ v, label: stowLabel(v) }));
 
-const EFFORT_OPTS = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORT_OPTS = ['', ...EFFORT_LEVELS];
 const PERM_OPTS = ['default', 'acceptEdits', 'bypassPermissions', 'plan'];
 const PERM_LABEL: Record<string, string> = {
   default: 'default(逐项审批)',
@@ -741,8 +743,8 @@ export function Settings({
 
   const resetSec = async (id: SecId) => {
     if (id === 'dispatch') {
-      const { model, effort, perm, cwd, quickAskCwd, bg, wrapupPrompt } = DEFAULT_ACCOUNT;
-      await patchAccount({ model, effort, perm, cwd, quickAskCwd, bg, wrapupPrompt });
+      const { model, effort, autoEffort, perm, cwd, quickAskCwd, bg, wrapupPrompt } = DEFAULT_ACCOUNT;
+      await patchAccount({ model, effort, autoEffort, perm, cwd, quickAskCwd, bg, wrapupPrompt });
     } else if (id === 'look') {
       patchLocal({
         fontScale: DEFAULT_LOCAL.fontScale,
@@ -806,7 +808,7 @@ export function Settings({
         <td className="k">
           {rec ? null : (
             <>
-              <kbd>{formatCombo(combo)}</kbd>
+              {combo ? <kbd>{formatCombo(combo)}</kbd> : <span className="xj-key-none">未设置</span>}
               {conflict && <span className="stg-conf">⚠ 与「{actionLabel(conflict)}」冲突</span>}
             </>
           )}
@@ -872,7 +874,7 @@ export function Settings({
         </SettingsRow>
         <SettingsRow hit={hit}
           label="默认思考深度"
-          desc="自动 = 按模型取默认(opus → low,其余交给模型自身)"
+          desc="新会话的起始档位;会话开始后可在派发页单独调整"
           scope="acct"
         >
           <DropUp
@@ -881,8 +883,24 @@ export function Settings({
             portalTo={bodyRef}
             value={prefs.effort}
             options={EFFORT_OPTS}
-            labelOf={(v) => v || '(自动)'}
+            labelOf={(v) => v || `自动(${prefs.autoEffort})`}
+            renderOf={(v) => <EffortLabel level={v || prefs.autoEffort} text={v || `自动(${prefs.autoEffort})`} />}
             onChange={(v) => void patchAccount({ effort: v })}
+          />
+        </SettingsRow>
+        <SettingsRow hit={hit}
+          label="自动思考深度"
+          desc="思考深度选「自动」时实际使用的档位,对所有模型生效"
+          scope="acct"
+        >
+          <DropUp
+            down
+            className="dim"
+            portalTo={bodyRef}
+            value={prefs.autoEffort}
+            options={[...EFFORT_LEVELS]}
+            renderOf={(v) => <EffortLabel level={v} />}
+            onChange={(v) => void patchAccount({ autoEffort: v })}
           />
         </SettingsRow>
         <SettingsRow hit={hit} label="默认权限模式" desc="后台派发(--bg)固定为 default,不受此项影响" scope="acct">

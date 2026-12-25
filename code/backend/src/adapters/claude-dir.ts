@@ -186,6 +186,7 @@ export async function parseReplay(jsonlPath: string, sessionId: string): Promise
   const events: ReplayEvent[] = [];
   let skippedLines = 0;
   let title: string | undefined;
+  let effort: string | undefined;
   /** tool_use id → 事件索引,用于回填 tool_result */
   const toolIndex = new Map<string, number>();
   /** 最近一条 compact_boundary 事件索引,用于回填随后的 isCompactSummary 摘要 */
@@ -256,6 +257,9 @@ export async function parseReplay(jsonlPath: string, sessionId: string): Promise
       case 'assistant': {
         const blocks = j.message?.content;
         const model = j.message?.model;
+        // 每条 assistant 记录都带本次请求实际用的思考深度(2026-11 起转录全覆盖),续接据此沿用原档。
+        // 子代理有自己的档位、<synthetic> 是 CLI 本地合成的回复,都不代表主对话
+        if (typeof j.effort === 'string' && j.isSidechain !== true && model !== '<synthetic>') effort = j.effort;
         if (!Array.isArray(blocks)) break;
         for (const block of blocks) {
           if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
@@ -336,7 +340,7 @@ export async function parseReplay(jsonlPath: string, sessionId: string): Promise
         events.push({ kind: 'raw', type: String(j.type ?? 'unknown'), json: line.slice(0, 2000) });
     }
   }
-  return { sessionId, events, skippedLines, title };
+  return { sessionId, events, skippedLines, title, effort };
 }
 
 /** 由 PR/MR 链接的 host 判定平台;自建 GitLab 域名各异,按 host 含 gitlab 认 */

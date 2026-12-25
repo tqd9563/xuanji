@@ -119,6 +119,13 @@ export type DispatchEvent =
   | { ev: 'user-echo'; text: string; images?: InlineImage[] }
   | { ev: 'forked'; from: string; to: string }
   | { ev: 'model-changed'; model: string }
+  /**
+   * 本会话实际生效的思考深度(REPLACE 语义);null = 当前模型不支持。
+   * 只推给在线页面、不进回放缓冲:接回时由 ws 层补发当前值,回放旧值没有意义。
+   */
+  | { ev: 'effort'; effort: string | null }
+  /** 用户中途切换了思考深度:带提示语义,进回放缓冲 */
+  | { ev: 'effort-changed'; effort: string | null }
   | { ev: 'compact'; trigger: 'manual' | 'auto'; preTokens: number; postTokens?: number }
   /** 旁路提问(/btw):三段式,答案落面板与自有库,永不进主对话 items */
   /**
@@ -172,11 +179,9 @@ interface SideQuestionCapable {
   ) => Promise<{ response: string; synthetic: boolean } | null>;
 }
 
-const EFFORT_LEVELS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-
-/** 外部输入(WS 消息 / REST body)转 EffortLevel:非法值一律当未指定,不让脏值传进 SDK */
-export function parseEffort(v: unknown): EffortLevel | undefined {
-  return typeof v === 'string' && EFFORT_LEVELS.includes(v) ? (v as EffortLevel) : undefined;
+/** 同上,sdk.mjs 0.3.354 实装、sdk.d.ts 未声明:读会话当前真正生效的设置 */
+interface SettingsReadable {
+  getSettings?: () => Promise<{ applied?: { effort?: string | null } } | undefined>;
 }
 
 interface Pending {
@@ -213,7 +218,9 @@ export class DispatchSession {
   /** 续接来源会话:sessionId 尚未 init 时,attach 垫历史用它定位 jsonl */
   readonly resumeFrom: string | null;
   private fork: boolean;
-  /** 重起子进程要沿用的会话级参数(model 随 changeModel 更新) */
+  /** 本会话实际生效的思考深度(以 CLI 回读为准);null = 未知或当前模型不支持 */
+  effort: string | null = null;
+  /** 重起子进程要沿用的会话级参数(model / effort 随中途切换更新) */
   private queryOpts: Pick<DispatchOpts, 'model' | 'effort' | 'permissionMode' | 'mcpServers' | 'allowedTools' | 'appendSystemPrompt'>;
   /**
    * 空闲自动退出:子进程已结束,但会话对象、卡片、回放缓冲都保留。
@@ -279,6 +286,7 @@ export class DispatchSession {
       allowedTools: opts.allowedTools,
       appendSystemPrompt: opts.appendSystemPrompt,
     };
+    this.effort = opts.effort ?? null;
     if (delegateDeps) {
       this.delegation = new SessionDelegation(delegateDeps, {
         cwd: this.cwd,
@@ -306,7 +314,7 @@ export class DispatchSession {
       options: {
         cwd: opts.cwd,
         model: opts.model,
-        // 思考深度:与 model 一样是会话级设定,SDK 无运行时 setEffort,只能建会话时定
+        // 思考深度:会话级设定,中途切换走 changeEffort()
         effort: opts.effort,
         permissionMode: (opts.permissionMode as never) ?? 'default',
         resume: opts.resume,
@@ -537,6 +545,7 @@ export class DispatchSession {
               }
               this.emit({ ev: 'status', state: 'working' });
               this.refreshChips();
+              void this.refreshEffort();
               this.refreshCommands((msg as { terminal_slash_commands?: string[] }).terminal_slash_commands ?? []);
               this.refreshModels();
             } else if (msg.subtype === 'commands_changed') {
@@ -1016,6 +1025,44 @@ export class DispatchSession {
     if (this.hibernated) return this.emit({ ev: 'model-changed', model }); // 下次冷启动时生效
     await this.q?.setModel(model);
     this.emit({ ev: 'model-changed', model });
+    void this.refreshEffort(); // 新模型可能不支持思考深度,或被组织上限压低
+  }
+
+  /**
+   * 中途切换思考深度。SDK 没有 setEffort,走 applyFlagSettings 的 effortLevel(0.3.354 实测:
+   * 回合进行中切换时本轮剩余请求仍用旧档,下一条消息起生效;不影响提示缓存)。
+   * 先让 CLI 接受再记进 queryOpts:被拒绝时冷启动不该带上没生效过的值。
+   */
+  async changeEffort(effort: EffortLevel) {
+    if (this.hibernated) {
+      this.queryOpts.effort = effort; // 下次冷启动时生效
+      this.effort = effort;
+      return this.emit({ ev: 'effort-changed', effort });
+    }
+    await this.q?.applyFlagSettings({ effortLevel: effort });
+    this.queryOpts.effort = effort;
+    const applied = await this.readEffort();
+    this.effort = applied === undefined ? effort : applied;
+    this.emit({ ev: 'effort-changed', effort: this.effort });
+  }
+
+  /** 向 CLI 回读实际生效的档位;undefined = 读不到(旧 SDK / 进程已退出) */
+  private async readEffort(): Promise<string | null | undefined> {
+    const q = this.q as (Query & SettingsReadable) | null;
+    if (typeof q?.getSettings !== 'function') return undefined;
+    try {
+      return (await q.getSettings())?.applied?.effort;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 没有显式指定档位的会话(定时任务、飞书)也要让页面显示真实值,故每次 init / 换模型后回读一次 */
+  private async refreshEffort() {
+    const applied = await this.readEffort();
+    if (applied === undefined || applied === this.effort) return;
+    this.effort = applied;
+    for (const l of this.listeners) l({ ev: 'effort', effort: applied });
   }
 
   async end() {

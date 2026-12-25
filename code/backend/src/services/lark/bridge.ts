@@ -35,6 +35,7 @@ import {
   type DispatchSession,
 } from '../dispatch.js';
 import { cachedModelCatalog } from '../models.js';
+import { parseEffort } from '../effort.js';
 import { readPrefs } from '../prefs.js';
 import { sessionReplay, sessionsBoard } from '../sessions.js';
 import {
@@ -749,6 +750,7 @@ export class LarkBridge {
         fork: check.fork ?? false,
         name: card.name,
         permissionMode: prefs.perm,
+        effort: parseEffort((await sessionReplay(t.sessionId).catch(() => null))?.effort),
       });
     }
     const w = this.watches.get(d.id);
@@ -887,7 +889,13 @@ export class LarkBridge {
   private async dispatchNew(cwd: string, task: string, model: string, formMessageId?: string) {
     const prefs = readPrefs(this.storage);
     const name = clip(task.replace(/\s+/g, ' ').trim(), 20);
-    const d = createDispatch(this.storage, { cwd, name, permissionMode: prefs.perm, model: model === 'default' ? undefined : model });
+    const d = createDispatch(this.storage, {
+      cwd,
+      name,
+      permissionMode: prefs.perm,
+      model: model === 'default' ? undefined : model,
+      effort: parseEffort(prefs.effort || prefs.autoEffort),
+    });
     const ref = this.refOf(cwd, name);
     const label = this.models().find((m) => m.id === model)?.label ?? model;
     if (formMessageId) {

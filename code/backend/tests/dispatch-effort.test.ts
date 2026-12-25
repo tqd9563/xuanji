@@ -4,15 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 
 /**
- * DispatchSession × 思考深度(SDK effort):
- * effort 与 model 一样是「会话级」设定 —— Agent SDK 的 Query 接口只有 setModel(),没有
- * setEffort()(0.3.204 sdk.d.ts 已核),所以只能在 query() 建会话时下发。这里锁两件事:
- * - 建会话时 effort 原样进 query() options(不再落到 SDK 默认档)
- * - parseEffort 只放行 SDK EffortLevel 的 5 个合法值,脏值/undefined 一律当未指定,
- *   避免前端(或未来的 REST 入口)把任意字符串灌进 SDK 触发子进程侧报错
+ * DispatchSession × 思考深度(SDK effort)。会话级设定,可中途切换:
+ * - 建会话时原样进 query() options;中途切换走 applyFlagSettings({ effortLevel })
+ * - 页面显示的档位以 CLI 回读(getSettings().applied.effort)为准,不是「我们以为设了什么」
+ * - 空闲退出后冷启动沿用切换后的档位
+ * - parseEffort 只放行 5 个合法值
  */
 
-const { makeFakeQuery, fakes, queryCalls } = vi.hoisted(() => {
+const { makeFakeQuery, fakes, queryCalls, st } = vi.hoisted(() => {
+  /** 假 CLI 的状态:applied = 实际生效档;cap = 组织上限;reject = 拒绝切换 */
+  const st: { applied: string | null; cap: string | null; reject: boolean } = { applied: 'medium', cap: null, reject: false };
   function makeFakeQuery() {
     const queue: unknown[] = [];
     const waiters: ((r: IteratorResult<unknown>) => void)[] = [];
@@ -27,8 +28,16 @@ const { makeFakeQuery, fakes, queryCalls } = vi.hoisted(() => {
           },
         };
       },
-      interrupt: vi.fn(async () => {}),
+      interrupt: vi.fn(async () => {
+        closed = true;
+        while (waiters.length) waiters.shift()!({ value: undefined, done: true });
+      }),
       setModel: vi.fn(async () => {}),
+      applyFlagSettings: vi.fn(async (o: { effortLevel: string }) => {
+        if (st.reject) throw new Error('refused');
+        st.applied = st.cap ?? o.effortLevel;
+      }),
+      getSettings: vi.fn(async () => ({ applied: { effort: st.applied } })),
       getContextUsage: vi.fn(async () => ({ percentage: 0 })),
       usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: vi.fn(async () => ({ rate_limits_available: false })),
     };
@@ -43,6 +52,7 @@ const { makeFakeQuery, fakes, queryCalls } = vi.hoisted(() => {
     };
   }
   return {
+    st,
     makeFakeQuery,
     fakes: [] as ReturnType<typeof makeFakeQuery>[],
     queryCalls: [] as { options: Record<string, unknown> }[],
@@ -59,7 +69,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
 }));
 vi.mock('../src/adapters/notify.js', () => ({ notifyMac: vi.fn() }));
 
-const { DispatchSession, parseEffort } = await import('../src/services/dispatch.js');
+const { DispatchSession } = await import('../src/services/dispatch.js');
+const { parseEffort } = await import('../src/services/effort.js');
 const { Storage } = await import('../src/storage/db.js');
 
 function tmpStorage() {
@@ -73,6 +84,7 @@ afterEach(() => {
   vi.clearAllMocks();
   fakes.length = 0;
   queryCalls.length = 0;
+  Object.assign(st, { applied: 'medium', cap: null, reject: false });
 });
 
 describe('DispatchSession × 思考深度', () => {
@@ -89,6 +101,61 @@ describe('DispatchSession × 思考深度', () => {
     await flush();
 
     expect(queryCalls[0]?.options.effort).toBeUndefined();
+  });
+
+  /** 起一个会话并收到 init;返回会话、收到的事件 */
+  async function live(effort?: 'low' | 'high') {
+    if (effort) st.applied = effort;
+    const s = new DispatchSession(tmpStorage(), { cwd: '/tmp/proj', effort });
+    const seen: { ev: string; effort?: unknown }[] = [];
+    s.subscribe((e) => seen.push(e as never));
+    fakes[0]!.push({ type: 'system', subtype: 'init', session_id: 'sid-1', model: 'm' });
+    await flush();
+    await flush();
+    return { s, seen };
+  }
+
+  it('没指定档位的会话在 init 后回读真实值并通知页面', async () => {
+    const { s, seen } = await live();
+    expect(s.effort).toBe('medium');
+    expect(seen).toContainEqual({ ev: 'effort', effort: 'medium' });
+    // 只推在线页面,不占回放缓冲
+    expect(s.events.some((e) => e.ev === 'effort')).toBe(false);
+  });
+
+  it('中途切换下发 effortLevel,并记进回放', async () => {
+    const { s, seen } = await live('high');
+    await s.changeEffort('low');
+    expect(fakes[0]!.iterable.applyFlagSettings).toHaveBeenCalledWith({ effortLevel: 'low' });
+    expect(s.effort).toBe('low');
+    expect(seen).toContainEqual({ ev: 'effort-changed', effort: 'low' });
+    expect(s.events.some((e) => e.ev === 'effort-changed')).toBe(true);
+  });
+
+  it('被组织上限压低时报告实际生效的档位,不报请求值', async () => {
+    const { s } = await live('low');
+    st.cap = 'high';
+    await s.changeEffort('max');
+    expect(s.effort).toBe('high');
+  });
+
+  it('CLI 拒绝切换时抛错且档位不变', async () => {
+    const { s } = await live('high');
+    st.reject = true;
+    await expect(s.changeEffort('low')).rejects.toThrow('refused');
+    expect(s.effort).toBe('high');
+  });
+
+  it('空闲退出后冷启动沿用切换后的档位,退出期间切换也算数', async () => {
+    const { s } = await live('high');
+    await s.changeEffort('low');
+    await s.hibernate();
+    s.send('继续');
+    expect(queryCalls[1]?.options).toMatchObject({ effort: 'low', resume: 'sid-1' });
+    await s.hibernate();
+    await s.changeEffort('xhigh');
+    s.send('再来');
+    expect(queryCalls[2]?.options.effort).toBe('xhigh');
   });
 
   it('parseEffort 只放行 SDK 合法档位,脏值当未指定', () => {
