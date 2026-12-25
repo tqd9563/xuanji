@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { onHoverMove } from '@/lib/hover-select';
 import { AUTO_EFFORT, EFFORT_DESC, EFFORT_LEVELS, effortByDigit } from '@/lib/effort';
 import { matchKey } from '@/lib/keymap';
 import { EffortLabel } from './EffortLabel';
@@ -74,8 +75,7 @@ export function EffortPalette({
               key={o}
               className={cn('rp-item', i === sel && 'sel')}
               tabIndex={-1}
-              // 不用 onMouseEnter:弹窗在静止的鼠标下方弹出也会触发,选中框会从当前档跳走,Enter 就选错了
-              onMouseMove={(e) => (e.movementX || e.movementY) && setSel(i)}
+              onMouseMove={onHoverMove(() => setSel(i))}
               onClick={() => onPick(o)}
             >
               <span className="xj-ef-key">{o === AUTO_EFFORT ? 0 : (EFFORT_LEVELS as readonly string[]).indexOf(o) + 1}</span>

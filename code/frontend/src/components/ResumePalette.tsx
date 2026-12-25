@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/api/client';
 import { cn, timeAgo } from '@/lib/utils';
+import { onHoverMove } from '@/lib/hover-select';
 import { hitParts, matchScore } from '@/lib/fuzzy';
 import type { ClosedSession } from '@/api/types';
 
@@ -180,7 +181,7 @@ export function ResumePalette({
                 className={cn('rp-item', i === sel && 'sel')}
                 // 退出原生 Tab 序列:选中态只由 sel state 单轨驱动(同 WdPalette)
                 tabIndex={-1}
-                onMouseEnter={() => setSel(i)}
+                onMouseMove={onHoverMove(() => setSel(i))}
                 onClick={() => onPick(s)}
                 title={s.name}
               >

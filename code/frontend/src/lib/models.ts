@@ -165,3 +165,38 @@ export function useModelCatalog(): {
   };
   return { models, fromServer, refresh: () => setTick((t) => t + 1), badges, markUsed };
 }
+
+/** 待续接会话的模型。带 sessionId 归属,与 lib/effort 的 ResumeEffort 同理 */
+export interface ResumeModel {
+  sessionId: string;
+  /** loading = 历史还没读回;history = 转录里的模型 id(可能缺失);picked = 用户续接前手选的选项值 */
+  from: 'loading' | 'history' | 'picked';
+  model?: string;
+}
+
+/** 历史读回 → 合并。已换到别的会话、或用户手选过时原样返回 */
+export function mergeResumeModel(prev: ResumeModel | null, sessionId: string, model: string | undefined): ResumeModel | null {
+  if (prev?.sessionId !== sessionId || prev.from === 'picked') return prev;
+  return { sessionId, from: 'history', model };
+}
+
+/**
+ * 底栏该显示、发送时该下发哪个模型(选项值)。null = 历史还在读,不下发、由后端按转录沿用。
+ * 原模型已不在目录里(下线)时退回新会话默认:硬传不可用的 id 会让续接直接失败。
+ */
+export function currentModel(s: {
+  catalog: ModelOption[];
+  started: boolean;
+  live: string | null;
+  resumeId: string | null;
+  resume: ResumeModel | null;
+  draft: string;
+}): string | null {
+  if (s.started && s.live) return normalizeModelValue(s.catalog, s.live) ?? s.live;
+  if (!s.resumeId) return s.draft;
+  if (s.resume?.sessionId !== s.resumeId || s.resume.from === 'loading') return null;
+  const id = s.resume.model;
+  if (!id) return s.draft;
+  const hit = findModel(s.catalog, id) ?? s.catalog.find((m) => modelKey(m.resolvedModel ?? m.value) === modelKey(id));
+  return hit?.value ?? (s.resume.from === 'picked' ? id : s.draft);
+}

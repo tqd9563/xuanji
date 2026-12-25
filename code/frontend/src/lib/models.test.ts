@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  currentModel,
+  mergeResumeModel,
   DEFAULT_MODEL,
   findModel,
   looksLikeModelId,
@@ -152,5 +154,36 @@ describe('badgeOf(new / latest 角标)', () => {
 
   it('不在目录里的手输 id 按自身匹配', () => {
     expect(badgeOf(cat, badges, 'claude-opus-5-6')).toBe('new');
+  });
+});
+
+describe('currentModel:续接沿用会话原来的模型', () => {
+  const at = (id?: string) => mergeResumeModel({ sessionId: 'a', from: 'loading' }, 'a', id);
+  const base = { catalog: CAT, started: false, live: null, resumeId: 'a', resume: at('claude-sonnet-5'), draft: 'default' };
+
+  it('待续接会话用自己的模型,不拿新会话默认顶替', () => {
+    expect(currentModel(base)).toBe('sonnet');
+    // 转录 id 不带 [1m],目录行带
+    expect(currentModel({ ...base, resume: at('claude-opus-5-5'), draft: 'sonnet' })).toBe('default');
+  });
+  it('发出首条消息、init 未到时保持原模型,到了以真实值为准', () => {
+    expect(currentModel({ ...base, started: true })).toBe('sonnet');
+    expect(currentModel({ ...base, started: true, live: 'claude-fable-5-1' })).toBe('claude-fable-5-1[1m]');
+  });
+  it('历史未读回、或手里是别的会话的模型时返回 null', () => {
+    expect(currentModel({ ...base, resume: { sessionId: 'a', from: 'loading' } })).toBeNull();
+    expect(currentModel({ ...base, resumeId: 'b' })).toBeNull();
+  });
+  it('原模型已下线或转录缺失时退回新会话默认', () => {
+    expect(currentModel({ ...base, resume: at('claude-opus-4-1') })).toBe('default');
+    expect(currentModel({ ...base, resume: at(undefined) })).toBe('default');
+  });
+  it('续接前手选的(含手输 id)不被迟到的历史覆盖', () => {
+    const picked = { sessionId: 'a', from: 'picked', model: 'claude-opus-4-1' } as const;
+    expect(mergeResumeModel(picked, 'a', 'claude-sonnet-5')).toBe(picked);
+    expect(currentModel({ ...base, resume: picked })).toBe('claude-opus-4-1');
+  });
+  it('新会话用新会话默认', () => {
+    expect(currentModel({ ...base, resumeId: null })).toBe('default');
   });
 });

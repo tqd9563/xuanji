@@ -2,8 +2,6 @@ import { config } from '../config.js';
 import { listAgents } from '../adapters/agents-cli.js';
 import { findSessionFile, parseReplay, readJobStates } from '../adapters/claude-dir.js';
 import { dispatchBoardState, liveDispatches } from './dispatch.js';
-import { parseEffort } from './effort.js';
-import type { EffortLevel } from '@anthropic-ai/claude-agent-sdk';
 import { statusPatch } from './todos.js';
 import type { AgentSession, Replay, SessionState } from '../types.js';
 import type { Storage } from '../storage/db.js';
@@ -262,11 +260,6 @@ export async function sessionReplay(sessionId: string): Promise<Replay | null> {
   const file = await findSessionFile(config.claudeDir, sessionId);
   if (!file) return null;
   return parseReplay(file, sessionId);
-}
-
-/** 会话上次实际使用的思考深度:续接时沿用(CLI 的 --resume 不继承,不传就回落模型默认) */
-export async function lastEffortOf(sessionId: string): Promise<EffortLevel | undefined> {
-  return parseEffort((await sessionReplay(sessionId).catch(() => null))?.effort);
 }
 
 export interface ClosedSession {

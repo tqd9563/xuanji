@@ -37,6 +37,7 @@ import {
 import { cachedModelCatalog } from '../models.js';
 import { parseEffort } from '../effort.js';
 import { readPrefs } from '../prefs.js';
+import { resumeDefaults } from '../resume-defaults.js';
 import { sessionReplay, sessionsBoard } from '../sessions.js';
 import {
   clip,
@@ -750,7 +751,7 @@ export class LarkBridge {
         fork: check.fork ?? false,
         name: card.name,
         permissionMode: prefs.perm,
-        effort: parseEffort((await sessionReplay(t.sessionId).catch(() => null))?.effort),
+        ...(await resumeDefaults(this.storage, t.sessionId)),
       });
     }
     const w = this.watches.get(d.id);
