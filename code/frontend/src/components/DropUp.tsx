@@ -1,6 +1,6 @@
 /** 自绘下拉(原生 select 弹层不可主题化,见 DESIGN.md 组件章)。
  *  默认向上弹出(为贴屏底的 composer 设计);`down` 切换为模态内变体 `.dd.down`。 */
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 
@@ -12,6 +12,7 @@ export function DropUp({
   className,
   title,
   labelOf,
+  renderOf,
   down,
   portalTo,
 }: {
@@ -22,6 +23,8 @@ export function DropUp({
   className?: string;
   title?: string;
   labelOf?: (v: string) => string;
+  /** 富标签(配色、图形);省略则显示 labelOf 的文字。labelOf 仍用作 title */
+  renderOf?: (v: string) => ReactNode;
   /** 模态内变体:向下弹出,触发钮补满字段宽度并现出 surface 底 + line 边框 */
   down?: boolean;
   /**
@@ -123,7 +126,7 @@ export function DropUp({
             pick(o);
           }}
         >
-          <span className="dd-item-label">{labelOf?.(o) ?? o}</span>
+          <span className="dd-item-label">{renderOf?.(o) ?? labelOf?.(o) ?? o}</span>
           <span className="tick">✓</span>
         </button>
       ))}
@@ -152,7 +155,7 @@ export function DropUp({
         }}
       >
         <span className="dd-val" title={labelOf?.(value) ?? value}>
-          {labelOf?.(value) ?? value}
+          {renderOf?.(value) ?? labelOf?.(value) ?? value}
         </span>
         <span className="caret">▾</span>
       </button>

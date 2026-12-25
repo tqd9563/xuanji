@@ -82,8 +82,10 @@ export interface DelegatePrefs {
 export interface AccountPrefs {
   /** 新会话默认模型;空串 = 沿用上次用过的 */
   model: string;
-  /** 默认思考深度;空串 = 自动(按模型取默认) */
+  /** 默认思考深度;空串 = 自动(取 autoEffort) */
   effort: string;
+  /** 「自动」落到哪一档 */
+  autoEffort: string;
   /** 默认权限模式 */
   perm: string;
   /** 默认工作目录;空串 = 最近一次派发的目录 */
@@ -109,6 +111,7 @@ export interface AccountPrefs {
 export const DEFAULT_PREFS: AccountPrefs = {
   model: '',
   effort: '',
+  autoEffort: 'medium',
   perm: 'bypassPermissions',
   cwd: '',
   quickAskCwd: join(homedir(), 'scratch'),
@@ -211,10 +214,13 @@ export function sanitize(input: unknown, base: AccountPrefs = DEFAULT_PREFS): Ac
   const n = (o.notify ?? {}) as Partial<NotifyPrefs>;
   const perm = str(o.perm, base.perm);
   const effort = str(o.effort, base.effort);
+  const autoEffort = str(o.autoEffort, base.autoEffort);
   const wrapup = str(o.wrapupPrompt, base.wrapupPrompt, WRAPUP_MAX);
   return {
     model: str(o.model, base.model),
     effort: EFFORTS.has(effort) ? effort : base.effort,
+    /** 「自动」必须落到具体档位,空串不合法 */
+    autoEffort: autoEffort && EFFORTS.has(autoEffort) ? autoEffort : base.autoEffort,
     perm: PERMS.has(perm) ? perm : base.perm,
     /** 路径不在此校验存在性:候选目录随时可能被删,校验会让偏好读取依赖文件系统 */
     cwd: str(o.cwd, base.cwd, 500),

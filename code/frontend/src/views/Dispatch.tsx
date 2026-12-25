@@ -6,14 +6,17 @@ import { DelegateCard, DraftDrawer } from '@/components/DelegateCard';
 import { DELEGATE_TOOL, atQuery, baseName, findMentions, matchDelegations } from '@/lib/delegate';
 import { mentionableIds, useDelegateOverview } from '@/lib/delegate-agents';
 import type { DelegationView } from '@/api/types';
-import { matchKey } from '@/lib/keymap';
+import { formatCombo, matchKey } from '@/lib/keymap';
 import { usePoll, refreshPoll, isTypingTarget, useIsMobile } from '@/lib/hooks';
 import { takeDispatchIntent, useDispatch, type ChatItem, type QuestionSpec, chatKey, toggleOption, composeAnswer } from '@/lib/dispatch';
 import { resolveCwd } from '@/lib/quick-ask';
-import { DEFAULT_MODEL, badgeOf, defaultEffortOf, findModel, modelDetail, modelLabel, normalizeModelValue, olderModels, primaryModels, toSdkModel, useModelCatalog } from '@/lib/models';
+import { AUTO_EFFORT, EFFORT_LEVELS, currentEffort, isEffortLevel, mergeResumeEffort, type ResumeEffort } from '@/lib/effort';
+import { DEFAULT_MODEL, badgeOf, findModel, modelDetail, modelLabel, normalizeModelValue, olderModels, primaryModels, toSdkModel, useModelCatalog } from '@/lib/models';
 import { canWrapup, cn, daySeparator, fmtTurnDur, idleStatusText, LONG_TURN_MS, markSeen, projHue } from '@/lib/utils';
 import { DropUp } from '@/components/DropUp';
 import { ResumePalette } from '@/components/ResumePalette';
+import { EffortLabel } from '@/components/EffortLabel';
+import { EffortPalette } from '@/components/EffortPalette';
 import { WdPalette } from '@/components/WdPalette';
 import { UpdateCard } from '@/components/UpdateCard';
 import { CompactionCard, Md, MsgTime, PrLinkCard, ThinkingCard, ToolCard, UserText, toast, LazyMd, ScrollRootContext } from '@/components/shared';
@@ -315,12 +318,11 @@ const initialModel = (): string => localStorage.getItem(LAST_MODEL_KEY) || DEFAU
 const WRAPUP_PROMPT =
   '执行 wrapup skill,把本会话刚完成的任务沉淀成一张收口卡;任务边界你先识别再向我确认,不要直接落盘。';
 
-/** 思考深度档位(SDK effort);首项 = 自动,按模型取默认档(见 lib/models 的 defaultEffortOf) */
-const EFFORTS = ['(自动)', 'low', 'medium', 'high', 'xhigh', 'max'];
+/** 新会话的默认思考深度:记忆最近一次;存量值「(自动)」与坏值都归一成 auto */
 const LAST_EFFORT_KEY = 'xuanji-last-effort';
 const initialEffort = (): string => {
   const saved = localStorage.getItem(LAST_EFFORT_KEY);
-  return saved && EFFORTS.includes(saved) ? saved : EFFORTS[0]!;
+  return isEffortLevel(saved) ? saved : AUTO_EFFORT;
 };
 
 /** 会话标识(输入框上方,与用量条同行):名称按所属项目色荧光呈现,id 到手后补显。
@@ -397,12 +399,15 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
       const v = normalizeModelValue(models, prefs.model);
       if (v) setModelSel(v);
     }
-    if (prefs.effort && EFFORTS.includes(prefs.effort)) setEffortSel(prefs.effort);
+    if (isEffortLevel(prefs.effort)) setEffortSel(prefs.effort);
     const permLabel = PERMS.find((x) => PERM_VALUE[x] === prefs.perm);
     if (permLabel) setPermSel(permLabel);
     setBg(prefs.bg);
   }, [prefsLoaded, prefs]);
   const [resumeInfo, setResumeInfo] = useState<{ sessionId: string; name: string; cwd: string; project: string } | null>(null);
+
+  /** 待续接会话的思考深度:从它自己的历史读回,与新会话默认互不影响 */
+  const [resumeEffort, setResumeEffort] = useState<ResumeEffort | null>(null);
 
   const [handoffBusy, setHandoffBusy] = useState(false);
   const [resumePalette, setResumePalette] = useState(false);
@@ -410,6 +415,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
   const [wdQuery, setWdQuery] = useState('');
   const [modelPalette, setModelPalette] = useState(false);
   const [modelQuery, setModelQuery] = useState('');
+  const [effortPalette, setEffortPalette] = useState(false);
   /** 待发送的粘贴图片(缩略图显示在输入框上方、composer 边框内);发送成功后清空 */
   const [attachments, setAttachments] = useState<PastedImage[]>([]);
   /** 灯箱查看的原图 dataURL,null 为关闭 */
@@ -799,6 +805,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     leaveSession(); // 换会话:↑/↓ 回溯范围与轮次索引重新从这个(待续接)会话算起
     d.noteSessionId(info.sessionId); // 旁路记录按会话挂载,不等第一条消息触发的 init
     setResumeInfo(info);
+    setResumeEffort({ sessionId: info.sessionId, level: null, picked: false });
     setSessCtx({ id: info.sessionId, name: info.name || null, project: info.project, cwd: info.cwd });
     setCwd(info.cwd);
     d.pushNote(`↻ 将续接会话 ${info.sessionId.slice(0, 8)}(${info.name}),发送第一条消息后恢复上下文。`);
@@ -807,6 +814,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     void api
       .replay(info.sessionId)
       .then((r) => {
+        setResumeEffort((prev) => mergeResumeEffort(prev, info.sessionId, r.effort));
         const { earlier, seed } = splitHistory(r.events);
         earlierRef.current = earlier;
         setPendingEarlier(userTurnsOf(earlier));
@@ -844,20 +852,33 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     }
   };
 
-  /** 实际下发给 SDK 的思考深度:显式选过就用选的,否则回落到该模型的默认档(未列出的模型 = 不下发) */
-  const resolvedEffort = effortSel === EFFORTS[0] ? defaultEffortOf(models, modelSel) : effortSel;
+  /** 当前这一页的会话用哪一档(null = 未知);新会话可能是 auto */
+  const shownEffort = currentEffort({
+    started: d.started,
+    live: d.effort,
+    resumeId: resumeInfo?.sessionId ?? null,
+    resume: resumeEffort,
+    draft: effortSel,
+  });
+  const isNewSession = !d.started && !resumeInfo;
+  const effortOptions = isNewSession ? [AUTO_EFFORT, ...EFFORT_LEVELS] : EFFORT_LEVELS;
+  /** 下发给 SDK 的具体档位;未知时不下发,由后端按转录沿用 */
+  const resolvedEffort = (shownEffort === AUTO_EFFORT ? prefs.autoEffort : shownEffort) ?? undefined;
 
-  /** 设定思考深度(/effort 与下拉共用)。SDK 只支持建会话时定 effort、无运行时切换,
-   *  所以已开始的会话不受影响,改动对下一个新会话生效 */
+  /** 设定思考深度(/effort、⌘E 弹窗与下拉共用)。与模型同规则:已开始 / 待续接 → 只改这一个会话;
+   *  新会话 → 设为新会话默认并记忆 */
   const applyEffort = (v: string) => {
+    if (!isNewSession) {
+      const level = v === AUTO_EFFORT ? prefs.autoEffort : v;
+      if (level === shownEffort) return;
+      if (d.started) return d.changeEffort(level); // 提示由后端确认生效后的 effort-changed 带出
+      setResumeEffort({ sessionId: resumeInfo!.sessionId, level, picked: true });
+      d.pushNote(`◈ 思考深度已设为 ${level},续接后生效。`);
+      return;
+    }
     setEffortSel(v);
     localStorage.setItem(LAST_EFFORT_KEY, v);
-    const shown = v === EFFORTS[0] ? `自动(${defaultEffortOf(models, modelSel) ?? '模型默认'})` : v;
-    d.pushNote(
-      d.started
-        ? `◈ 思考深度已设为 ${shown};当前会话无法中途改,对下一个新会话生效。`
-        : `◈ 思考深度已设为 ${shown},本会话生效。`,
-    );
+    d.pushNote(`◈ 思考深度已设为 ${v === AUTO_EFFORT ? `自动(${prefs.autoEffort})` : v},本会话生效。`);
   };
 
   // 进入视图:接收跳转意图(看板续接/attach 接回/交接)并聚焦输入框;离开即清除来路,返回按钮随之隐藏。
@@ -1203,7 +1224,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     return () => document.removeEventListener('keydown', onKey, true);
   }, [lightbox]);
 
-  // ⌘M 切换模型 / ⌘D 切换工作目录:仅派发页生效,等同于在输入框敲 /model、/wd 回车
+  // ⌘M 切换模型 / ⌘E 切换思考深度 / ⌘D 切换工作目录:仅派发页生效,等同于在输入框敲 /model、/effort、/wd 回车
   // (见 submit() 同名分支),直接执行而不必真的经过文本解析。拦截浏览器默认行为(⌘M 最小化窗口、⌘D 加书签)。
   useEffect(() => {
     if (!active) return;
@@ -1214,6 +1235,11 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
         taRef.current?.blur();
         setModelQuery('');
         setModelPalette(true);
+      } else if (matchKey(e, km['dispatch.effort'])) {
+        // 弹窗开着时由它自己的 capture 监听接管同一个键(再按一次 = 关闭),走不到这里
+        e.preventDefault();
+        taRef.current?.blur();
+        setEffortPalette(true);
       } else if (matchKey(e, km['dispatch.workdir'])) {
         e.preventDefault();
         taRef.current?.blur();
@@ -1319,6 +1345,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     resetHistoryBrowse();
     resetTurnNav();
     setResumeInfo(null);
+    setResumeEffort(null);
     setSessionCwd(null);
     setSessCtx(null);
     setPendingName(null);
@@ -1488,19 +1515,15 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
       setModelPalette(true);
       return;
     }
-    // /effort 设定思考深度:auto 回到按模型取默认档;无参数只回报当前值(档位就 5 个,不值得再开弹窗)
+    // /effort 设定思考深度:带档位直接切,无参数开弹窗(与 /model 同款)
     if (/^\/effort\b/.test(text)) {
       const arg = text.replace(/^\/effort\b/, '').trim().toLowerCase();
       if (!arg) {
-        const shown = effortSel === EFFORTS[0] ? `自动 → ${resolvedEffort ?? '模型默认'}` : effortSel;
-        d.pushNote(`◈ 当前思考深度:${shown}。用法:/effort ${EFFORTS.slice(1).join('|')}|auto`);
+        ta?.blur();
+        setEffortPalette(true);
         return;
       }
-      if (arg === 'auto') {
-        applyEffort(EFFORTS[0]!);
-        return;
-      }
-      if (!EFFORTS.includes(arg)) return toast(`未知档位「${arg}」,可选:${EFFORTS.slice(1).join(' / ')} / auto`);
+      if (arg !== AUTO_EFFORT && !isEffortLevel(arg)) return toast(`未知档位「${arg}」,可选:${EFFORT_LEVELS.join(' / ')} / auto`);
       applyEffort(arg);
       return;
     }
@@ -2083,7 +2106,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
                 return;
               }
               const km = localPrefs.keymap;
-              // 行内代码 / 代码块(默认 ⌘E / ⌘⇧E,可在设置里改键)
+              // 行内代码 / 代码块(默认 未绑定 / ⌘⇧E,可在设置里改键)
               if (
                 matchKey(e.nativeEvent, km['dispatch.inlineCode']) ||
                 matchKey(e.nativeEvent, km['dispatch.codeBlock'])
@@ -2148,7 +2171,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
           <div className="grow-fade" aria-hidden="true" />
           <div className="c-bar">
             <span className="hint" ref={hintRef}>{hintText(localPrefs.sendKey, false)}</span>
-            <span className="code-help" title="选中文字按 ` 或 ⌘E 包成行内代码;⌘⇧E 插入代码块">` 包裹 · ⌘⇧E 代码块</span>
+            <span className="code-help" title="选中文字按 ` 包成行内代码;⌘⇧E 插入代码块">` 包裹 · ⌘⇧E 代码块</span>
             {d.status.state === 'working' && (
               <button className="btn btn-sm" onClick={d.interrupt}>打断</button>
             )}
@@ -2224,14 +2247,22 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
           <DropUp
             className="dim"
             id="effort-dd"
-            value={effortSel}
-            options={EFFORTS}
-            // 首项标注解析结果(如「思考 自动(low)」),否则它与显式 low 在列表里同名、无法区分
-            labelOf={(v) =>
-              v === EFFORTS[0] ? `思考 自动(${defaultEffortOf(models, modelSel) ?? '模型默认'})` : `思考 ${v}`
+            value={shownEffort ?? ''}
+            options={[...effortOptions]}
+            labelOf={(v) => `思考 ${v === AUTO_EFFORT ? `自动(${prefs.autoEffort})` : v || '—'}`}
+            renderOf={(v) =>
+              v === AUTO_EFFORT ? (
+                <EffortLabel prefix level={prefs.autoEffort} text={`自动(${prefs.autoEffort})`} />
+              ) : (
+                <EffortLabel prefix level={v || null} />
+              )
             }
             onChange={applyEffort}
-            title={`思考深度(SDK effort),对下一个新会话生效——SDK 不支持会话中途切换。\n自动 = 按当前模型的默认档(opus → low),其余模型不下发、用模型自身默认(通常 high)`}
+            title={`${
+              isNewSession
+                ? '新会话默认思考深度(记忆最近一次)\n自动 = 设置里的「自动思考深度」'
+                : '当前会话思考深度(切换只对本会话生效)'
+            }${localPrefs.keymap['dispatch.effort'] ? `\n快捷键 ${formatCombo(localPrefs.keymap['dispatch.effort'])}` : ''}`}
           />
           <DropUp
             className="dim"
@@ -2298,6 +2329,24 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
             }}
             onClose={() => {
               setModelPalette(false);
+              taRef.current?.focus();
+            }}
+          />
+        )}
+        {effortPalette && (
+          <EffortPalette
+            value={shownEffort}
+            options={effortOptions}
+            autoLevel={prefs.autoEffort}
+            note={isNewSession ? '设为新会话默认,已开始的会话不受影响。' : '只对本会话生效,从下一条消息起使用新档位。'}
+            toggleKey={localPrefs.keymap['dispatch.effort']}
+            onPick={(v) => {
+              applyEffort(v);
+              setEffortPalette(false);
+              taRef.current?.focus();
+            }}
+            onClose={() => {
+              setEffortPalette(false);
               taRef.current?.focus();
             }}
           />

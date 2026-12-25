@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_MODEL,
-  defaultEffortOf,
   findModel,
   looksLikeModelId,
   modelDetail,
@@ -69,14 +68,6 @@ describe('展示与下发', () => {
     expect(modelDetail(CAT, 'opus[1m]')).toBe('claude-opus-5-5[1m]');
     expect(modelLabel(CAT, 'claude-opus-5')).toBe('claude-opus-5');
     expect(modelDetail(CAT, 'claude-opus-5')).toBe('claude-opus-5');
-  });
-
-  it('「自动」思考档:解析到 opus 的行(含 default 别名与手输 id)→ low,其余不下发', () => {
-    expect(defaultEffortOf(CAT, 'default')).toBe('low');
-    expect(defaultEffortOf(CAT, 'opus[1m]')).toBe('low');
-    expect(defaultEffortOf(CAT, 'claude-opus-5')).toBe('low');
-    expect(defaultEffortOf(CAT, 'sonnet')).toBeUndefined();
-    expect(defaultEffortOf(CAT, 'claude-fable-5-1[1m]')).toBeUndefined();
   });
 });
 

@@ -51,6 +51,13 @@
   --tool-exec:  oklch(0.78 0.13 180);  /* Bash / BashOutput / KillShell */
   --tool-write: oklch(0.78 0.12 55);   /* Edit / Write / NotebookEdit */
 
+  /* 思考深度色阶:冷 → 暖,等明度转色相;避开玉 115 / 琥珀 80 / 红 25 本值,只用于思考档位 */
+  --ef-low:    oklch(0.78 0.10 200);
+  --ef-medium: oklch(0.78 0.12 158);
+  --ef-high:   oklch(0.80 0.13 98);
+  --ef-xhigh:  oklch(0.78 0.13 55);
+  --ef-max:    oklch(0.76 0.15 8);
+
   /* 平台品牌色:只用于 PR/MR 卡片标识代码托管平台,不参与状态语义。
      取官方色相、按深色底提亮到可读明度(GitLab #FC6D26 / GitHub #8250DF) */
   --pr-gitlab: oklch(0.75 0.165 45);
@@ -3504,3 +3511,29 @@ tr.psk-child .skill-desc{font-size:.78125rem}
 @keyframes xj-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .xj-upd-row.run .xj-ic { animation: none; } }
 
+/* ============ 思考深度(底栏 / ⌘E 弹窗 / 设置) ============ */
+.xj-ef { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.xj-ef[data-lv="low"] { --ef: var(--ef-low); }
+.xj-ef[data-lv="medium"] { --ef: var(--ef-medium); }
+.xj-ef[data-lv="high"] { --ef: var(--ef-high); }
+.xj-ef[data-lv="xhigh"] { --ef: var(--ef-xhigh); }
+.xj-ef[data-lv="max"] { --ef: var(--ef-max); }
+.xj-ef-v { color: var(--ef, var(--muted)); font-weight: 500; }
+.xj-ef-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; }
+.xj-ef-bars i { width: 3px; border-radius: 1px; background: color-mix(in oklab, var(--muted) 32%, transparent); }
+.xj-ef-bars i:nth-child(1) { height: 3px; }
+.xj-ef-bars i:nth-child(2) { height: 5px; }
+.xj-ef-bars i:nth-child(3) { height: 7px; }
+.xj-ef-bars i:nth-child(4) { height: 9px; }
+.xj-ef-bars i:nth-child(5) { height: 11px; }
+.xj-ef-bars i.on { background: var(--ef, var(--muted)); }
+
+.xj-ef-box:focus { outline: none; }
+/* 玻璃档下 --surface 半透明,会透出底下的正文;浮层按 .dd-menu 先例固定不透明 */
+body.wall-glass .xj-ef-box { background: var(--surface-opaque); }
+.xj-ef-box .rp-item { gap: 12px; }
+.xj-ef-key { flex: none; width: 18px; text-align: center; font-family: var(--mono); font-size: 0.6875rem; line-height: 16px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; }
+.xj-ef-box .xj-ef { flex: none; min-width: 8.5rem; }
+.xj-ef-d { flex: 1; min-width: 0; font-size: 0.75rem; color: var(--muted); }
+.xj-ef-foot { padding: 8px 16px 10px; border-top: 1px solid var(--line-soft); font-size: 0.6875rem; color: var(--muted); }
+.xj-key-none { font-size: 0.75rem; color: var(--faint); }

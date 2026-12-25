@@ -83,6 +83,14 @@ describe('账户偏好', () => {
     expect(sanitize({ notify: { terminal: 1 } }).notify.terminal).toBe(false);
   });
 
+  it('autoEffort 默认 medium,只收具体档位(空串与脏值回退)', () => {
+    const st = fakeStorage() as unknown as S;
+    expect(readPrefs(st).autoEffort).toBe('medium');
+    expect(writePrefs(st, { autoEffort: 'high' }).autoEffort).toBe('high');
+    expect(writePrefs(st, { autoEffort: '' }).autoEffort).toBe('high');
+    expect(writePrefs(st, { autoEffort: 'ultra' }).autoEffort).toBe('high');
+  });
+
   it('effort 允许显式设回空串(自动档)', () => {
     const st = fakeStorage() as unknown as S;
     writePrefs(st, { effort: 'high' });

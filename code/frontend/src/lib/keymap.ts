@@ -17,6 +17,7 @@ export type ActionId =
   | 'global.nextView'
   | 'global.terminal'
   | 'dispatch.model'
+  | 'dispatch.effort'
   | 'dispatch.workdir'
   | 'dispatch.turnOutline'
   | 'dispatch.prevTurn'
@@ -44,11 +45,12 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: 'global.nextView', group: '全局', label: '下一个视图' },
   { id: 'global.terminal', group: '全局', label: '呼出 / 收起终端', hint: '上游占用检测见 设置 › 终端' },
   { id: 'dispatch.model', group: '派发', label: '切换模型' },
+  { id: 'dispatch.effort', group: '派发', label: '切换思考深度', hint: '弹窗里按 1–5 直接选定;再按一次关闭' },
   { id: 'dispatch.workdir', group: '派发', label: '工作目录' },
   { id: 'dispatch.turnOutline', group: '派发', label: '轮次目录' },
   { id: 'dispatch.prevTurn', group: '派发', label: '上一轮' },
   { id: 'dispatch.nextTurn', group: '派发', label: '下一轮' },
-  { id: 'dispatch.inlineCode', group: '派发', label: '行内代码' },
+  { id: 'dispatch.inlineCode', group: '派发', label: '行内代码', hint: '选中文字后按 ` 同样可以包裹' },
   { id: 'dispatch.codeBlock', group: '派发', label: '代码块' },
   { id: 'dispatch.btw', group: '派发', label: '旁路提问', hint: '开面板并让输入框进入 /btw 旁路模式;再按一次退出并关面板' },
   { id: 'sessions.find', group: '会话看板', label: '页内查找', hint: '会话详情/派发页内查找;技能页聚焦右上角搜索框' },
@@ -63,11 +65,13 @@ export const KEYMAP_DEFAULTS: Record<ActionId, string> = {
   'global.nextView': 'mod+alt+arrowright',
   'global.terminal': 'mod+`',
   'dispatch.model': 'mod+m',
+  'dispatch.effort': 'mod+e',
   'dispatch.workdir': 'mod+d',
   'dispatch.turnOutline': 'mod+shift+o',
   'dispatch.prevTurn': 'alt+arrowup',
   'dispatch.nextTurn': 'alt+arrowdown',
-  'dispatch.inlineCode': 'mod+e',
+  /** 空串 = 默认不绑定(⌘E 已让给思考深度),用户可在设置里自行录入 */
+  'dispatch.inlineCode': '',
   'dispatch.codeBlock': 'mod+shift+e',
   'dispatch.btw': 'mod+/',
   'sessions.find': 'mod+f',
@@ -190,5 +194,8 @@ export function normalizeKeymap(saved: unknown): Keymap {
     const v = o[id];
     if (typeof v === 'string' && v.trim()) out[id] = v;
   }
+  // 键位表是整份存的:改过任一本机偏好的浏览器里都存着旧默认「行内代码 = ⌘E」,会与思考深度撞键。
+  // 表里还没有 dispatch.effort = 那时存下的,旧默认作废;之后用户自己再绑成 ⌘E 则照常保留(并提示冲突)
+  if (!('dispatch.effort' in o) && o['dispatch.inlineCode'] === 'mod+e') out['dispatch.inlineCode'] = '';
   return out;
 }
