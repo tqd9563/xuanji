@@ -139,6 +139,8 @@ export interface Replay {
   title?: string;
   /** 主对话最近一条回复实际使用的思考深度;模型不支持或转录没有该字段时缺省 */
   effort?: string;
+  /** 主对话最近一条真实回复所用的模型 id(转录里不带 [1m] 后缀) */
+  model?: string;
 }
 
 /** 技能触发次数(各窗口计数 + 最近触发);由 session jsonl 重建,非自有数据 */

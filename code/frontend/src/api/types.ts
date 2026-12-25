@@ -74,6 +74,8 @@ export interface Replay {
   title?: string;
   /** 主对话最近一条回复实际使用的思考深度 */
   effort?: string;
+  /** 主对话最近一条回复所用的模型 id */
+  model?: string;
 }
 
 /** 技能触发次数(各窗口计数 + 最近触发) */

@@ -11,7 +11,7 @@ import { usePoll, refreshPoll, isTypingTarget, useIsMobile } from '@/lib/hooks';
 import { takeDispatchIntent, useDispatch, type ChatItem, type QuestionSpec, chatKey, toggleOption, composeAnswer } from '@/lib/dispatch';
 import { resolveCwd } from '@/lib/quick-ask';
 import { AUTO_EFFORT, EFFORT_LEVELS, currentEffort, isEffortLevel, mergeResumeEffort, type ResumeEffort } from '@/lib/effort';
-import { DEFAULT_MODEL, badgeOf, findModel, modelDetail, modelLabel, normalizeModelValue, olderModels, primaryModels, toSdkModel, useModelCatalog } from '@/lib/models';
+import { DEFAULT_MODEL, badgeOf, findModel, modelDetail, modelLabel, currentModel, mergeResumeModel, normalizeModelValue, olderModels, primaryModels, toSdkModel, useModelCatalog, type ResumeModel } from '@/lib/models';
 import { canWrapup, cn, daySeparator, fmtTurnDur, idleStatusText, LONG_TURN_MS, markSeen, projHue } from '@/lib/utils';
 import { DropUp } from '@/components/DropUp';
 import { ResumePalette } from '@/components/ResumePalette';
@@ -371,11 +371,6 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
   useEffect(() => {
     if (d.sessionId) refreshModels();
   }, [d.sessionId]);
-  /** 下拉/面板候选:主列表(旧版本收起)+ 当前选中值(旧版本或手输 id,不在主列表里也得让它显示出来) */
-  const modelOptions = useMemo(() => {
-    const vals = primaryModels(models).map((m) => m.value);
-    return vals.includes(modelSel) ? vals : [...vals, modelSel];
-  }, [models, modelSel]);
   /** ⌘M 面板搜索时才出现的旧版本行 */
   const olderModelOptions = useMemo(() => olderModels(models).map((m) => m.value), [models]);
   /** 会话进行中切模型:`default` 行不能原样发给 setModel,换成它解析到的真实 id */
@@ -408,6 +403,22 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
 
   /** 待续接会话的思考深度:从它自己的历史读回,与新会话默认互不影响 */
   const [resumeEffort, setResumeEffort] = useState<ResumeEffort | null>(null);
+  /** 待续接会话的模型:同上 */
+  const [resumeModel, setResumeModel] = useState<ResumeModel | null>(null);
+  /** 当前这一页的会话用哪个模型(选项值);null = 续接历史还在读 */
+  const shownModel = currentModel({
+    catalog: models,
+    started: d.started,
+    live: d.model,
+    resumeId: resumeInfo?.sessionId ?? null,
+    resume: resumeModel,
+    draft: modelSel,
+  });
+  /** 下拉/面板候选:主列表(旧版本收起)+ 当前值(旧版本或手输 id,不在主列表里也得让它显示出来) */
+  const modelOptions = useMemo(() => {
+    const vals = primaryModels(models).map((m) => m.value);
+    return !shownModel || vals.includes(shownModel) ? vals : [...vals, shownModel];
+  }, [models, shownModel]);
 
   const [handoffBusy, setHandoffBusy] = useState(false);
   const [resumePalette, setResumePalette] = useState(false);
@@ -806,6 +817,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     d.noteSessionId(info.sessionId); // 旁路记录按会话挂载,不等第一条消息触发的 init
     setResumeInfo(info);
     setResumeEffort({ sessionId: info.sessionId, level: null, picked: false });
+    setResumeModel({ sessionId: info.sessionId, from: 'loading' });
     setSessCtx({ id: info.sessionId, name: info.name || null, project: info.project, cwd: info.cwd });
     setCwd(info.cwd);
     d.pushNote(`↻ 将续接会话 ${info.sessionId.slice(0, 8)}(${info.name}),发送第一条消息后恢复上下文。`);
@@ -815,13 +827,15 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
       .replay(info.sessionId)
       .then((r) => {
         setResumeEffort((prev) => mergeResumeEffort(prev, info.sessionId, r.effort));
+        setResumeModel((prev) => mergeResumeModel(prev, info.sessionId, r.model));
         const { earlier, seed } = splitHistory(r.events);
         earlierRef.current = earlier;
         setPendingEarlier(userTurnsOf(earlier));
         d.seedHistory(replayToChat(seed));
         noteContentShown('resume');
       })
-      .catch(() => {});
+      // 转录读不到:模型退回新会话默认,不停在「读取中」
+      .catch(() => setResumeModel((prev) => mergeResumeModel(prev, info.sessionId, undefined)));
   };
 
   /** /resume 弹窗选中:所有权预检 → 取消隐藏(卡片回看板) → 装载续接 */
@@ -845,6 +859,10 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     markModelUsed(resolved); // 挂着 new 的模型被选用一次即转 latest
     if (d.started) {
       d.changeModel(liveModelOf(resolved)); // 仅当前会话
+    } else if (resumeInfo) {
+      if (resolved === shownModel) return;
+      setResumeModel({ sessionId: resumeInfo.sessionId, from: 'picked', model: resolved });
+      d.pushNote(`⇄ 模型已设为 ${modelLabel(models, resolved)}(${modelDetail(models, resolved)}),续接后生效。`);
     } else {
       setModelSel(resolved);
       localStorage.setItem(LAST_MODEL_KEY, resolved);
@@ -1346,6 +1364,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
     resetTurnNav();
     setResumeInfo(null);
     setResumeEffort(null);
+    setResumeModel(null);
     setSessionCwd(null);
     setSessCtx(null);
     setPendingName(null);
@@ -1549,7 +1568,8 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
       await d.send(text, {
         cwd: effectiveCwd,
         permissionMode: PERM_VALUE[permSel]!,
-        model: toSdkModel(modelSel),
+        // 续接:default 行换成真实 id 下发(不传 = 让后端按转录沿用);新会话照旧交给 CLI 默认
+        model: resumeInfo ? (shownModel ? toSdkModel(liveModelOf(shownModel)) : undefined) : toSdkModel(modelSel),
         effort: resolvedEffort,
         resume: resumeInfo?.sessionId,
         name: resumeInfo?.name ?? autoName,
@@ -2229,20 +2249,17 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
           <span className="spacer" />
           <DropUp
             id="model-dd"
-            value={d.started ? (normalizeModelValue(models, d.model) ?? d.model ?? modelSel) : modelSel}
+            value={shownModel ?? ''}
             options={modelOptions}
-            labelOf={(v) => modelLabel(models, v)}
+            labelOf={(v) => (v ? modelLabel(models, v) : '读取中…')}
             onChange={(v) => {
+              // 已开始 / 待续接 → 只改这一个会话;新会话 → 设为默认并记忆
+              if (!isNewSession) return applyModel(v);
               markModelUsed(v);
-              // 有活跃会话 → 只切当前会话(SDK setModel,不改新会话默认);无会话 → 设新会话默认并记忆
-              if (d.started) {
-                d.changeModel(liveModelOf(v));
-              } else {
-                setModelSel(v);
-                localStorage.setItem(LAST_MODEL_KEY, v);
-              }
+              setModelSel(v);
+              localStorage.setItem(LAST_MODEL_KEY, v);
             }}
-            title={d.started ? '当前会话模型(切换只对本会话生效)' : '新会话默认模型(记忆最近一次)'}
+            title={isNewSession ? '新会话默认模型(记忆最近一次)' : '当前会话模型(切换只对本会话生效)'}
           />
           <DropUp
             className="dim"
@@ -2315,7 +2332,7 @@ export function Dispatch({ active, onOpenSettings }: { active: boolean; onOpenSe
             title="切换模型"
             placeholder="模糊搜索模型…(如 fable),或输入完整 id"
             emptyNoun="模型"
-            value={d.started ? (normalizeModelValue(models, d.model) ?? d.model ?? modelSel) : modelSel}
+            value={shownModel ?? ''}
             options={modelOptions}
             searchOnlyOptions={olderModelOptions}
             labelOf={(m) => modelLabel(models, m)}

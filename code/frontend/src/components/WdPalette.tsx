@@ -7,6 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { onHoverMove } from '@/lib/hover-select';
 import { fuzzyRank } from '@/lib/fuzzy';
 import { api } from '@/api/client';
 import type { ResolvedWorkdir } from '@/api/types';
@@ -227,7 +228,7 @@ export function WdPalette({
                   // 不依赖/不响应原生 DOM focus,避免与 keydown 层的 Tab 拦截出现竞态双保险
                   tabIndex={-1}
                   disabled={isManual && !manualUsable}
-                  onMouseEnter={() => setSel(i)}
+                  onMouseMove={onHoverMove(() => setSel(i))}
                   onClick={() => onPick(o)}
                   title={o}
                 >

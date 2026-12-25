@@ -15,7 +15,7 @@ import { invalidateSkillsCache, syncSlashCatalogWithSkills } from './services/sk
 import { invalidateUsageCache } from './services/usage.js';
 import { canResume, createDispatch, getDispatch, type DispatchSession } from './services/dispatch.js';
 import { parseEffort } from './services/effort.js';
-import { lastEffortOf } from './services/sessions.js';
+import { resumeDefaults } from './services/resume-defaults.js';
 import { bgDispatch } from './adapters/agents-cli.js';
 import type { Storage } from './storage/db.js';
 import { parseInlineImages } from './types.js';
@@ -191,12 +191,14 @@ export function attachWs(server: Server, storage: Storage, sysmon?: SysmonSample
                 if (!check.ok) return send({ ev: 'error', message: check.reason! });
                 fork = check.fork ?? false;
               }
+              // 续接时没指明(页面还没读到历史就发了)→ 沿用该会话上次的模型与档位,不落到默认
+              const effort = parseEffort(msg.effort);
+              const last = msg.resume && (!msg.model || !effort) ? await resumeDefaults(storage, String(msg.resume)) : {};
               const s = createDispatch(storage, {
                 cwd: msg.cwd,
                 permissionMode: msg.permissionMode,
-                model: msg.model || undefined,
-                // 续接时没指明(页面还没读到历史就发了)→ 沿用该会话上次的档位,不落到模型默认
-                effort: parseEffort(msg.effort) ?? (msg.resume ? await lastEffortOf(String(msg.resume)) : undefined),
+                model: msg.model || last.model,
+                effort: effort ?? last.effort,
                 resume: msg.resume || undefined,
                 fork,
                 name: msg.name || undefined,

@@ -14,6 +14,7 @@ import type { Todo } from '@/api/types';
 import { usePoll } from '@/lib/hooks';
 import { fuzzyRank } from '@/lib/fuzzy';
 import { cn } from '@/lib/utils';
+import { onHoverMove } from '@/lib/hover-select';
 import { toast } from '@/components/shared';
 
 /** 未输入时展示的「最近使用」条数:高频项目在这几条里,连打字都省了 */
@@ -174,7 +175,7 @@ export function TodoPalette({ onClose, onCreated }: { onClose: () => void; onCre
                   key={o}
                   className={cn('tp-opt', i === sel && 'hl')}
                   tabIndex={-1}
-                  onMouseEnter={() => setSel(i)}
+                  onMouseMove={onHoverMove(() => setSel(i))}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     setPj(o);
@@ -190,7 +191,7 @@ export function TodoPalette({ onClose, onCreated }: { onClose: () => void; onCre
               <button
                 className={cn('tp-opt', sel === filtered.length && 'hl')}
                 tabIndex={-1}
-                onMouseEnter={() => setSel(filtered.length)}
+                onMouseMove={onHoverMove(() => setSel(filtered.length))}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   setPj(null);

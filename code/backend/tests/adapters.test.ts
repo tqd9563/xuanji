@@ -48,6 +48,18 @@ describe('decodeProjectDir', () => {
 });
 
 describe('parseReplay', () => {
+  it('model 取主对话最近一条真实回复的模型,忽略子代理与合成回复', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-model-'));
+    const f = path.join(dir, 'a.jsonl');
+    const row = (model: string, extra: object = {}) => JSON.stringify({ type: 'assistant', ...extra, message: { model, content: [{ type: 'text', text: 'x' }] } });
+    try {
+      fs.writeFileSync(f, [row('claude-opus-5-6'), row('claude-sonnet-5-6'), row('claude-haiku-5-5', { isSidechain: true }), row('<synthetic>')].join('\n'));
+      expect((await parseReplay(f, SID)).model).toBe('claude-sonnet-5-6');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('effort 取主对话最近一条真实回复的档位,忽略子代理与合成回复', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-effort-'));
     const f = path.join(dir, 'a.jsonl');
