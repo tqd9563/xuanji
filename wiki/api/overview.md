@@ -8,6 +8,7 @@
 
 | Method | Path | 说明 |
 |---|---|---|
+| GET | /api/login-status | Claude 登录状态:到期时间、登录方式、会话是否报过认证失败(不含账号信息) |
 | GET | /api/health | 健康检查:CLI 版本、daemon 状态、数据目录可达性 |
 | GET | /api/dashboard | 仪表盘聚合:需处理/运行中会话、统计条、时间线、7 日热力、Token 成本树 |
 | GET | /api/projects | 项目列表(过滤噪音目录),含 git 状态、会话/经验计数、7 日热力 |

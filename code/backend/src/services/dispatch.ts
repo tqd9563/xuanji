@@ -28,6 +28,7 @@ import { normalizeModelCatalog, rememberModelCatalog } from './models.js';
 import { SessionDelegation, delegateToolDescription, type DelegateDeps, type DelegationView } from './delegate/delegate.js';
 import { SCENE_IDS } from './delegate/scenes.js';
 import { reportUsageSnapshot } from './weekly-usage.js';
+import { observeAssistantAuth } from './login-status.js';
 
 // ---------- 委派(外部 agent) ----------
 
@@ -611,6 +612,7 @@ export class DispatchSession {
             break;
           }
           case 'assistant': {
+            observeAssistantAuth(msg);
             const blocks = (msg.message?.content ?? []) as unknown as Array<Record<string, unknown>>;
             for (const b of blocks) {
               if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {

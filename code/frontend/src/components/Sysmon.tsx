@@ -6,6 +6,7 @@
  */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MonGroup, MonLevel, MonTip, SysmonSnapshot } from '@/api/types';
+import { SbIcon } from '@/components/SbIcon';
 import { closeSession } from '@/lib/close-session';
 import { useAccountPrefs, useLocalPrefs } from '@/lib/prefs';
 import {
@@ -88,7 +89,7 @@ function MemIndicator({ snap, active }: { snap: SysmonSnapshot | null; active: b
     return (
       <button className="sb-item" data-ram={failed ? 'stale' : undefined} data-mon-ind="mem" aria-haspopup="dialog" aria-expanded={active}
         title={failed ? '内存采样失败 · 点击看详情' : '正在采样内存…'} onClick={() => toggleMonitor('mem')}>
-        <span className="dot" />
+        <SbIcon name="mem" />
         内存 <span className="n">—</span>
         {failed && ' · 采样失败'}
       </button>
@@ -98,7 +99,7 @@ function MemIndicator({ snap, active }: { snap: SysmonSnapshot | null; active: b
     <button className={lvCls(m.level)} data-mon-ind="mem" aria-haspopup="dialog" aria-expanded={active}
       title={`内存${LEVEL_PILL[m.level][1]}(内核压力等级 ${m.pressure})· 占用 ${m.usedPct}% = (应用 + 压缩器)÷ 物理内存 ${Math.round(m.total / 1024 ** 3)}G · 点击看是谁在占`}
       onClick={() => toggleMonitor('mem')}>
-      <span className="dot" />
+      <SbIcon name="mem" />
       内存{' '}
       <span className="n" data-lv={m.level}>
         {m.usedPct}%
@@ -114,7 +115,7 @@ function CpuIndicator({ snap, active }: { snap: SysmonSnapshot | null; active: b
     return (
       <button className="sb-item" data-ram={failed ? 'stale' : undefined} data-mon-ind="cpu" aria-haspopup="dialog" aria-expanded={active}
         title={failed ? 'CPU 采样失败 · 点击看详情' : '正在采样 CPU…'} onClick={() => toggleMonitor('cpu')}>
-        <span className="dot" />
+        <SbIcon name="cpu" />
         CPU <span className="n">—</span>
       </button>
     );
@@ -123,7 +124,7 @@ function CpuIndicator({ snap, active }: { snap: SysmonSnapshot | null; active: b
     <button className={lvCls(c.level)} data-mon-ind="cpu" aria-haspopup="dialog" aria-expanded={active}
       title={`CPU ${LEVEL_PILL[c.level][1]} · 整体占用 ${c.used}%(用户 ${c.user}% + 系统 ${c.sys}%)· 负载 ${c.load[0]} / ${c.ncpu} 核 · 点击看是谁在占`}
       onClick={() => toggleMonitor('cpu')}>
-      <span className="dot" />
+      <SbIcon name="cpu" />
       CPU{' '}
       <span className="n" data-lv={c.level}>
         {c.used}%

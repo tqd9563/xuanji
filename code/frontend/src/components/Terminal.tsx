@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import type { Terminal as XTerm } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
+import { SbIcon } from '@/components/SbIcon';
 import { api } from '@/api/client';
 import { toast } from '@/components/shared';
 import { getAccount, useAccountPrefs } from '@/lib/prefs';
@@ -54,13 +55,13 @@ export function TerminalIndicator({ shortcut }: { shortcut: string }) {
   const label = run ? `${run} 在跑` : s.tabs.length ? `${s.tabs.length} 个` : '未开';
   return (
     <button
-      className={cn('sb-item', 'tty-sb', s.tabs.length > 0 && 'on', run > 0 && 'run')}
+      className="sb-item"
       aria-controls="tty-c"
       aria-expanded={s.open}
       title={`终端 · ${shortcut} 呼出/收起`}
       onClick={() => toggleTerminal()}
     >
-      <span className="dot" />
+      <SbIcon name="term" />
       终端 <span className="n">{label}</span>
     </button>
   );
