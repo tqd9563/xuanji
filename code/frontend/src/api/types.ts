@@ -790,3 +790,16 @@ export interface UpdateJob {
   worktree?: string;
   restartNeeded: boolean;
 }
+
+// ---------- Claude 登录有效期(后端 /api/login-status) ----------
+
+export interface LoginStatusReport {
+  /** 读取时刻(ms) */
+  at: number;
+  /** null = 读不到 */
+  loggedIn: boolean | null;
+  expiresAt: number | null;
+  method: string | null;
+  /** 派发会话报认证失败的时刻;重新登录或有会话恢复正常后清空 */
+  failedAt: number | null;
+}

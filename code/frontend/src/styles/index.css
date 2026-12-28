@@ -313,14 +313,14 @@ select.input { appearance: none; padding-right: 28px;
 }
 button.sb-item { cursor: pointer; }
 button.sb-item:hover { background: var(--hover); color: var(--ink); }
-.sb-item .n { font-family: var(--mono); }
-.sb-item .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--jade); flex: none; }
+/* 图标认身份,颜色只留给异常:正常时图标 muted、数值 ink,一枚带颜色的都没有 */
+.sb-item .n { font-family: var(--mono); color: var(--ink); }
+.sb-ico { width: 14px; height: 14px; flex: none; }
 /* 告警态:复用 pill-blk 的琥珀语义,状态色只表状态 */
 .sb-item.warn { color: var(--amber); }
-.sb-item.warn .dot { background: var(--amber); animation: pulse 2s var(--ease) infinite; }
 /* 故障态:红。文案本身也随之改写,状态永不 color-alone */
 .sb-item.bad { color: var(--red); }
-.sb-item.bad .dot { background: var(--red); }
+.sb-item:is(.warn, .bad) .n { color: inherit; }
 /* 观象台时钟 widget:自仪表盘迁入,尺寸与配色一字未改;等宽 + 表格数字,秒位跳动不抖版 */
 .sb-clock { gap: 10px; align-items: baseline; }
 .sb-clock .date { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -329,7 +329,6 @@ button.sb-item:hover { background: var(--hover); color: var(--ink); }
   color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
 }
 .sb-sep { width: 1px; height: 14px; background: var(--line-soft); margin: 0 2px; flex: none; }
-@media (prefers-reduced-motion: reduce) { .sb-item.warn .dot { animation: none; } }
 
 /* ============ 仪表盘 ============ */
 .dash-now { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: 16px; margin-bottom: 16px; }
@@ -2809,12 +2808,8 @@ html[data-turn-head="false"] .turnhead { display: none; }
 
 /* ============ 系统监控(DESIGN.md「系统监控」)—— 前缀 ram- / cpu- / mon-(已 grep 源码无撞名,非 Tailwind 工具类)。
    与获批原型 wiki/design/prototype-memory-monitor.html 逐条对应 ============ */
-/* A. 状态栏指示器:就是标准 .sb-item,只额外定义数字的等级色与采样失败态 */
-.sb-item[data-ram="stale"] { color: var(--faint); }
-.sb-item[data-ram="stale"] .dot { background: transparent; border: 1px dashed var(--faint); }
-.sb-item .n[data-lv="ok"] { color: var(--jade); }
-.sb-item .n[data-lv="warn"] { color: var(--amber); }
-.sb-item .n[data-lv="crit"] { color: var(--red); }
+/* A. 状态栏指示器:就是标准 .sb-item,只额外定义读不到数据时的弱化态 */
+.sb-item[data-ram="stale"], .sb-item[data-ram="stale"] .n { color: var(--faint); }
 .ram-anchor { position: relative; display: inline-flex; align-items: center; gap: 4px; }
 /* popover:与 .dd-menu 同一套浮层语汇,右对齐挂在指示器下方 */
 .ram-pop {
@@ -2824,6 +2819,22 @@ html[data-turn-head="false"] .turnhead { display: none; }
   box-shadow: 0 12px 32px oklch(0.05 0 0 / 0.5); z-index: var(--z-dropdown);
   padding: 14px 16px 12px; text-align: left; white-space: normal; font-family: var(--sans);
   animation: view-in 150ms var(--ease);
+}
+/* Claude 登录有效期:外壳复用 .sb-item / .ram-pop */
+.xj-login-pop { width: 380px; }
+.xj-login-rows { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 0.75rem; line-height: 1.55; }
+.xj-login-rows dt { color: var(--muted); }
+.xj-login-rows dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+.xj-login-pop .ram-tip[data-lv="crit"] { border-color: var(--red); background: var(--tint-red); }
+.xj-login-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: 0.75rem; color: var(--muted); }
+.xj-login-cmd > span { margin-right: auto; white-space: nowrap; }
+.xj-login-cmd code { font-family: var(--mono); color: var(--ink); }
+.xj-login-cmd .btn { flex: none; }
+/* 窄窗下按指示器右对齐会超出左缘:改为贴状态栏右侧。它会自动弹出,被裁掉就看不到「知道了」 */
+@media (max-width: 900px) {
+  .statusbar { position: relative; }
+  .ram-anchor:has(> .xj-login-pop) { position: static; }
+  .xj-login-pop { right: 16px; }
 }
 /* 浮层不随玻璃档透明(与 .dd-menu 同理:透出下方卡片会干扰读数) */
 body.wall-glass .ram-pop { background: oklch(0.185 0.008 120); backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -2994,11 +3005,6 @@ html[data-motion="off"] .tty-c.open { opacity: 1; transition: opacity 80ms linea
 .tty-menu-sep { height: 1px; background: var(--line-soft); margin: 4px 0; }
 .tty-menu-path { color: var(--faint); font-size: 0.6875rem; flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tty-menu .tty-ctx .dd-item-label { color: var(--jade); }
-
-/* 状态栏指示器:未开 faint 点,已开玉色,有命令在跑玉色脉冲 */
-.sb-item.tty-sb .dot { background: var(--faint); }
-.sb-item.tty-sb.on .dot { background: var(--jade); }
-.sb-item.tty-sb.run .dot { animation: pulse 1.6s var(--ease) infinite; }
 
 /* 设置 › 终端 */
 .tty-src { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; padding: 8px 10px; font-size: 0.75rem; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: var(--r-s); }

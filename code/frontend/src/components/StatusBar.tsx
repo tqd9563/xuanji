@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { SbIcon } from '@/components/SbIcon';
+import { LoginWidget } from '@/components/LoginStatus';
 import { SysmonWidgets } from '@/components/Sysmon';
 import { TerminalIndicator } from '@/components/Terminal';
 import { useTerm } from '@/lib/terminal';
@@ -71,14 +73,15 @@ export function StatusBar({
         onClick={onGoReview}
         title={`${reviewCount} 个会话等待验收,点击去仪表盘处置`}
       >
-        <span className="dot" />
+        <SbIcon name="review" />
         待验收 <span className="n">{reviewCount}</span>
       </button>
     ) : null,
-    // 异常态改的是文案本身而不只是圆点颜色:状态永不 color-alone(DESIGN.md §Accessibility)
+    <LoginWidget key="login" />,
+    // 异常态改的是文案本身而不只是图标颜色:状态永不 color-alone(DESIGN.md §Accessibility)
     <span
       key="daemon"
-      className={daemonOk ? 'sb-item' : 'sb-item bad'}
+      className={daemonOk || health === null ? 'sb-item' : 'sb-item bad'}
       title={
         health === null
           ? '正在连接后端…'
@@ -87,7 +90,7 @@ export function StatusBar({
             : '后端可用,但 Claude CLI 不可达'
       }
     >
-      <span className="dot" />
+      <SbIcon name="daemon" />
       {health === null ? 'daemon 连接中' : daemonOk ? 'daemon' : 'daemon 不可达'}
     </span>,
     <ClockWidget key="clock" />,

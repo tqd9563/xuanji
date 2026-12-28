@@ -669,3 +669,16 @@ export interface WeeklyUsageReport {
   probe: { failures: number; lastError?: string; lastFailureAt?: number };
   caliber: string;
 }
+
+// ---------- Claude 登录有效期 ----------
+
+export interface LoginStatusReport {
+  /** 读取时刻(ms) */
+  at: number;
+  /** null = 读不到 */
+  loggedIn: boolean | null;
+  expiresAt: number | null;
+  method: string | null;
+  /** 派发会话报认证失败的时刻;重新登录或有会话恢复正常后清空 */
+  failedAt: number | null;
+}
