@@ -29,6 +29,7 @@ import { isTodoStatus, resolveProject, statusPatch, validateTitle } from '../ser
 import { normalizePrompt, pinOverLimit, PIN_MAX, trigTaken } from '../services/prompts.js';
 import { isUsageRange, usageReport, type UsageRange } from '../services/usage.js';
 import { loginStatus } from '../services/login-status.js';
+import { LyricsService } from '../services/lyrics.js';
 import { nowPlaying } from '../services/now-playing.js';
 import { activeWeeklySampler, weeklyUsageReport } from '../services/weekly-usage.js';
 import { weeklyReview } from '../services/weekly-review.js';
@@ -106,6 +107,15 @@ export function createApi(
   api.get('/login-status', async (c) => c.json(await loginStatus.status()));
 
   api.get('/now-playing', (c) => c.json(nowPlaying.report()));
+
+  // 不收参数:只查正在播放的这一首,避免变成任意查询的入口
+  const lyrics = new LyricsService(storage);
+  api.get('/now-playing/lyrics', async (c) => {
+    const { song } = nowPlaying.report();
+    const r = song ? await lyrics.find(song) : { status: 'none' as const, synced: false, clip: false, lines: [] };
+    return c.json({ title: song?.title ?? null, artist: song?.artist ?? null, ...r });
+  });
+  api.get('/now-playing/login', async (c) => c.json({ state: await lyrics.login() }));
 
   api.get('/dashboard', async (c) => c.json(await dashboard(storage)));
 

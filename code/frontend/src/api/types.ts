@@ -804,16 +804,43 @@ export interface LoginStatusReport {
   failedAt: number | null;
 }
 
-// ---------- 正在播放(后端 /api/now-playing) ----------
+// ---------- 正在播放(后端 /api/now-playing*) ----------
 
 export interface NowPlayingSong {
   title: string;
   artist: string | null;
   album: string | null;
   playing: boolean;
+  /** 总时长(秒) */
+  duration: number | null;
+  /** 应答时刻的播放位置(秒)与速率(0 = 停住);页面据此自行推算,不必频繁来问 */
+  position: { sec: number; rate: number } | null;
 }
 
 export interface NowPlayingReport {
   /** null = 没有可显示的(没在播 / 暂停太久 / 正在播放的不是网易云) */
   song: NowPlayingSong | null;
 }
+
+export interface LyricLine {
+  /** 开始时间(秒);歌词没有时间轴时恒为 0 */
+  t: number;
+  text: string;
+  trans: string | null;
+  roma: string | null;
+}
+
+export interface LyricsReport {
+  /** 这份歌词属于哪首;页面用它丢弃换歌后才到的旧应答 */
+  title: string | null;
+  artist: string | null;
+  /** missing = 没装 ncm-cli 或没配 Key;auth = 网易云登录失效 */
+  status: 'ok' | 'none' | 'missing' | 'auth' | 'error';
+  /** 能否按时间滚动 */
+  synced: boolean;
+  /** 试听片段(不知道从哪里开始,故不滚动) */
+  clip: boolean;
+  lines: LyricLine[];
+}
+
+export type NcmLoginState = 'ok' | 'auth' | 'missing' | 'error';

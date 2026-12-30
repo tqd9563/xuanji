@@ -11,6 +11,7 @@ import { EffortLabel } from './EffortLabel';
 import { DropUp } from '@/components/DropUp';
 import { confirmBox, toast } from '@/components/shared';
 import { Live2dFields } from '@/components/Live2dSettings';
+import { LyricsFields } from '@/components/LyricsSettings';
 import { NotifyBotsGroup } from '@/components/LarkBots';
 import { DelegateFields } from '@/components/DelegateSettings';
 import { WallpaperFields } from '@/components/WallpaperSettings';
@@ -753,6 +754,10 @@ export function Settings({
         stowIdle: DEFAULT_LOCAL.stowIdle,
         stowDone: DEFAULT_LOCAL.stowDone,
         mdHighlight: DEFAULT_LOCAL.mdHighlight,
+        lyrics: DEFAULT_LOCAL.lyrics,
+        lyricsOpacity: DEFAULT_LOCAL.lyricsOpacity,
+        lyricsTrans: DEFAULT_LOCAL.lyricsTrans,
+        lyricsRoma: DEFAULT_LOCAL.lyricsRoma,
       });
       patchWall(WALL_DEFAULTS);
     } else if (id === 'keys') {
@@ -1052,6 +1057,8 @@ export function Settings({
         <SettingsRow hit={hit} label="「已完成」默认展示" desc="同上;归档列通常最长,调大会拉长页面" scope="local">
           <Tabs value={local.stowDone} options={STOW_TABS} onChange={(v) => patchLocal({ stowDone: v })} />
         </SettingsRow>
+        <SettingsGroup show={!searching}>歌词</SettingsGroup>
+        <LyricsFields hit={hit} />
         <SettingsGroup show={!searching}>看板娘</SettingsGroup>
         <Live2dFields state={live2d} patch={patchLive2d} hit={hit} />
       </section>

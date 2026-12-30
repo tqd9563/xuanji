@@ -94,7 +94,8 @@ export function attachWs(server: Server, storage: Storage, sysmon?: SysmonSample
   watch(path.join(config.claudeDir, 'skills'), 'skills', 1);
   watch(path.join(config.claudeDir, 'skills-disabled'), 'skills', 1);
   watch(path.join(config.claudeDir, 'jobs'), 'jobs', 1);
-  nowPlaying.onChange(() => notify('now-playing'));
+  // 不走 notify 的 500ms 合并:拖动进度条后歌词要马上跟过去,而这类变化本来就稀疏
+  nowPlaying.onChange(() => broadcast({ type: 'changed', scope: 'now-playing', at: Date.now() }));
 
   // ---------- 系统监控 ----------
   // 每条连接 = 一个「有人在看」的页面(前端在标签页隐藏时主动断开),采样器据此暂停/恢复

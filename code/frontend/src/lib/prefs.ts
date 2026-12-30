@@ -26,6 +26,9 @@ export type CardMetric = 'always' | 'high' | 'off';
 /** Claude 回答高亮:标题紫(h3 粉)、加粗琥珀;off 回到全白靠字重 */
 export type MdHighlight = 'on' | 'off';
 
+/** 歌词显示位置 */
+export type LyricsMode = 'off' | 'bar' | 'side';
+
 export interface LocalPrefs {
   /** `mod` = ⌘⏎ 发送 / Enter 换行(现状);`enter` = Enter 发送 / ⇧⏎ 换行 */
   sendKey: SendKey;
@@ -44,6 +47,12 @@ export interface LocalPrefs {
   cardCpu: CardMetric;
   /** Claude 回答里的标题 / 加粗上色(本机) */
   mdHighlight: MdHighlight;
+  /** 网易云歌词(本机);默认关,因为要用账号联网查询 */
+  lyrics: LyricsMode;
+  /** 20–100 */
+  lyricsOpacity: number;
+  lyricsTrans: boolean;
+  lyricsRoma: boolean;
   keymap: Keymap;
 }
 
@@ -57,6 +66,10 @@ export const DEFAULT_LOCAL: LocalPrefs = {
   cardMem: 'always',
   cardCpu: 'high',
   mdHighlight: 'on',
+  lyrics: 'off',
+  lyricsOpacity: 100,
+  lyricsTrans: true,
+  lyricsRoma: false,
   keymap: KEYMAP_DEFAULTS,
 };
 
@@ -78,6 +91,10 @@ function normalizeLocal(raw: unknown): LocalPrefs {
     cardMem: oneOf(o.cardMem, ['always', 'high', 'off'] as const, DEFAULT_LOCAL.cardMem),
     cardCpu: oneOf(o.cardCpu, ['always', 'high', 'off'] as const, DEFAULT_LOCAL.cardCpu),
     mdHighlight: oneOf(o.mdHighlight, ['on', 'off'] as const, DEFAULT_LOCAL.mdHighlight),
+    lyrics: oneOf(o.lyrics, ['off', 'bar', 'side'] as const, DEFAULT_LOCAL.lyrics),
+    lyricsOpacity: typeof o.lyricsOpacity === 'number' && o.lyricsOpacity >= 20 && o.lyricsOpacity <= 100 ? o.lyricsOpacity : DEFAULT_LOCAL.lyricsOpacity,
+    lyricsTrans: typeof o.lyricsTrans === 'boolean' ? o.lyricsTrans : DEFAULT_LOCAL.lyricsTrans,
+    lyricsRoma: typeof o.lyricsRoma === 'boolean' ? o.lyricsRoma : DEFAULT_LOCAL.lyricsRoma,
     keymap: normalizeKeymap(o.keymap),
   };
 }
