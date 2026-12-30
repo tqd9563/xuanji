@@ -20,6 +20,7 @@ import type {
   UsageRange,
   UsageReport,
   LoginStatusReport,
+  NowPlayingReport,
   WeeklyUsageReport,
   WeeklyDraft,
   WeeklyReview,
@@ -143,6 +144,7 @@ export const api = {
   },
   usage: (range: UsageRange = 'today') => get<UsageReport>(`/api/usage?range=${range}`),
   loginStatus: () => get<LoginStatusReport>('/api/login-status'),
+  nowPlaying: () => get<NowPlayingReport>('/api/now-playing'),
   weeklyUsage: () => get<WeeklyUsageReport>('/api/weekly-usage'),
   // ---------- 待办 ----------
   todos: () => get<{ todos: Todo[] }>('/api/todos'),

@@ -29,6 +29,7 @@ import { isTodoStatus, resolveProject, statusPatch, validateTitle } from '../ser
 import { normalizePrompt, pinOverLimit, PIN_MAX, trigTaken } from '../services/prompts.js';
 import { isUsageRange, usageReport, type UsageRange } from '../services/usage.js';
 import { loginStatus } from '../services/login-status.js';
+import { nowPlaying } from '../services/now-playing.js';
 import { activeWeeklySampler, weeklyUsageReport } from '../services/weekly-usage.js';
 import { weeklyReview } from '../services/weekly-review.js';
 import { startWeeklyDraft } from '../services/weekly-draft.js';
@@ -103,6 +104,8 @@ export function createApi(
   });
 
   api.get('/login-status', async (c) => c.json(await loginStatus.status()));
+
+  api.get('/now-playing', (c) => c.json(nowPlaying.report()));
 
   api.get('/dashboard', async (c) => c.json(await dashboard(storage)));
 
