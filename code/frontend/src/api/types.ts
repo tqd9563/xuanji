@@ -803,3 +803,17 @@ export interface LoginStatusReport {
   /** 派发会话报认证失败的时刻;重新登录或有会话恢复正常后清空 */
   failedAt: number | null;
 }
+
+// ---------- 正在播放(后端 /api/now-playing) ----------
+
+export interface NowPlayingSong {
+  title: string;
+  artist: string | null;
+  album: string | null;
+  playing: boolean;
+}
+
+export interface NowPlayingReport {
+  /** null = 没有可显示的(没在播 / 暂停太久 / 正在播放的不是网易云) */
+  song: NowPlayingSong | null;
+}

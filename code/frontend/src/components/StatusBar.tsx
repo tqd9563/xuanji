@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { SbIcon } from '@/components/SbIcon';
+import { NowPlaying, useNowPlaying } from '@/components/NowPlaying';
 import { LoginWidget } from '@/components/LoginStatus';
 import { SysmonWidgets } from '@/components/Sysmon';
 import { TerminalIndicator } from '@/components/Terminal';
@@ -59,10 +60,13 @@ export function StatusBar({
   const daemonOk = !!health?.cli;
   // 终端只对本机直连开放;手机 / Tailscale 访问时整枚不渲染(不留分隔线)
   const termLocal = !!useTerm().info?.local;
+  const song = useNowPlaying();
   const termKey = formatCombo(useKey('global.terminal'));
 
   // 从左到右排列;每项 null 表示此刻无话可说,整枚不渲染
   const widgets: (ReactNode | null)[] = [
+    // 最左:整条右对齐,歌名变长变短时只有它自己动,右侧各枚位置不变
+    song ? <NowPlaying key="np" song={song} /> : null,
     // 系统监控(内存 + CPU 两枚指示共用一个弹窗锚点);两项都关时整枚消失
     <SysmonWidgets key="sysmon" />,
     termLocal ? <TerminalIndicator key="term" shortcut={termKey} /> : null,
@@ -96,7 +100,8 @@ export function StatusBar({
     <ClockWidget key="clock" />,
   ];
 
-  const shown = widgets.filter((w): w is ReactNode => w !== null);
+  // key 用固定槽位而非过滤后的下标:否则某一枚出现 / 消失会让它右侧各枚全部重挂,打开着的弹窗随之关掉
+  const shown = widgets.map((w, slot) => ({ w, slot })).filter(({ w }) => w !== null);
 
   // 壁纸模式下状态栏静止时全透明;只有内容真的滚到它下方时才需要磨砂垫层保可读
   // (无壁纸时底色与页面同色,这个开关视觉上无感,故不区分模式、恒挂监听)
@@ -110,9 +115,9 @@ export function StatusBar({
 
   return (
     <div className={scrolled ? 'statusbar scrolled' : 'statusbar'}>
-      {shown.map((w, i) => (
+      {shown.map(({ w, slot }, i) => (
         // 分隔线只出现在两枚 widget 之间,首枚之前不加
-        <Fragment key={i}>
+        <Fragment key={slot}>
           {i > 0 && <span className="sb-sep" aria-hidden="true" />}
           {w}
         </Fragment>
