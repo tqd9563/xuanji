@@ -80,11 +80,12 @@ function hitsModel(
  * 状态由上层(App)传入而非自己 useLive2d:设置面板与本组件在同一个页面里,
  * 各自读 localStorage 的话改了设置这边不会重渲染(storage 事件只跨标签页触发)。
  */
-export function Live2dStage({ state }: { state: Live2dState }) {
-  return state.enabled ? <Stage state={state} /> : null;
+/** dim:侧栏歌词叠在角色身上时把她调淡(只淡角色,气泡不淡) */
+export function Live2dStage({ state, dim }: { state: Live2dState; dim?: boolean }) {
+  return state.enabled ? <Stage state={state} dim={dim} /> : null;
 }
 
-function Stage({ state }: { state: Live2dState }) {
+function Stage({ state, dim }: { state: Live2dState; dim?: boolean }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const modelRef = useRef<Live2dModelLike | null>(null);
   const appRef = useRef<PixiApp | null>(null);
@@ -315,7 +316,7 @@ function Stage({ state }: { state: Live2dState }) {
   const left = state.side === 'left';
   return (
     <div
-      className={`l2d-stage${left ? ' l2d-left' : ''}`}
+      className={`l2d-stage${left ? ' l2d-left' : ''}${dim ? ' l2d-dim' : ''}`}
       ref={hostRef}
       data-l2d-side={state.side}
       aria-hidden="true"

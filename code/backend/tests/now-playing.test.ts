@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseNowPlayingLine, type RawNowPlaying } from '../src/adapters/now-playing.js';
 import { NowPlayingService, PAUSE_HIDE_MS } from '../src/services/now-playing.js';
 
-const song = (o: Partial<RawNowPlaying> = {}): RawNowPlaying => ({ app: 'com.netease.163music', playing: true, title: '夜航灯', artist: '示例乐队', album: '近海', ...o });
+const song = (o: Partial<RawNowPlaying> = {}): RawNowPlaying => ({ app: 'com.netease.163music', playing: true, title: '夜航灯', artist: '示例乐队', album: '近海', duration: 200, elapsed: null, at: null, rate: 1, ...o });
 
 describe('parseNowPlayingLine', () => {
   it('解析歌曲、无播放源与坏行', () => {
@@ -41,7 +41,7 @@ describe('NowPlayingService', () => {
     expect(watch).toHaveBeenCalledTimes(1);
     feed(song());
     expect(changed).toHaveBeenCalledTimes(1);
-    expect(s.report().song).toEqual({ title: '夜航灯', artist: '示例乐队', album: '近海', playing: true });
+    expect(s.report().song).toEqual({ title: '夜航灯', artist: '示例乐队', album: '近海', playing: true, duration: 200, position: null });
   });
 
   it('其它应用、没有歌名、没有播放源都不显示', () => {
@@ -75,6 +75,21 @@ describe('NowPlayingService', () => {
     expect(s.report().song).toBeNull();
     feed(song());
     expect(s.report().song?.playing).toBe(true);
+  });
+
+  it('位置按记录时刻与速率推算,不超过总长;暂停或速率为 0 时停住', () => {
+    const s = make();
+    s.report();
+    const at = Date.now();
+    feed(song({ elapsed: 30, at }));
+    vi.advanceTimersByTime(5_000);
+    expect(s.report().song?.position).toEqual({ sec: 35, rate: 1 });
+    feed(song({ elapsed: 199, at }));
+    expect(s.report().song?.position?.sec).toBe(200);
+    feed(song({ elapsed: 30, at, rate: 0 }));
+    expect(s.report().song?.position).toEqual({ sec: 30, rate: 0 });
+    feed(song({ elapsed: 30, at, playing: false }));
+    expect(s.report().song?.position).toEqual({ sec: 30, rate: 0 });
   });
 
   it('没人看就停,再查询重新启动', () => {

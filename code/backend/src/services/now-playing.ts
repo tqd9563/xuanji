@@ -13,6 +13,14 @@ const IDLE_STOP_MS = 100_000;
 /** 读取进程意外退出后,隔这么久才再起,避免在不支持的系统上反复拉起 */
 const RETRY_MS = 60_000;
 
+function positionOf(r: RawNowPlaying, now: number) {
+  if (r.elapsed === null) return null;
+  // 切换瞬间可能「在播」但速率为 0:以速率为准
+  const rate = r.playing ? r.rate : 0;
+  const sec = r.elapsed + (r.at === null ? 0 : (Math.max(0, now - r.at) / 1000) * rate);
+  return { sec: r.duration === null ? sec : Math.min(sec, r.duration), rate };
+}
+
 export class NowPlayingService {
   private raw: RawNowPlaying | null = null;
   private pausedAt: number | null = null;
@@ -38,7 +46,7 @@ export class NowPlayingService {
     const r = this.raw;
     if (!r || r.app !== NETEASE || !r.title) return { song: null };
     if (this.pausedAt !== null && Date.now() - this.pausedAt >= PAUSE_HIDE_MS) return { song: null };
-    return { song: { title: r.title, artist: r.artist, album: r.album, playing: r.playing } };
+    return { song: { title: r.title, artist: r.artist, album: r.album, playing: r.playing, duration: r.duration, position: positionOf(r, Date.now()) } };
   }
 
   private keepAlive() {

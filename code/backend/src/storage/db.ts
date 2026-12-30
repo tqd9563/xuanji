@@ -435,6 +435,9 @@ export class Storage {
       CREATE TABLE IF NOT EXISTS launchd_aliases (
         label TEXT PRIMARY KEY, alias TEXT NOT NULL, updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS lyrics_cache (
+        key TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS weekly_usage_samples (
         id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL,
         all_pct REAL NOT NULL, resets_at INTEGER,
@@ -981,6 +984,17 @@ export class Storage {
       .values({ key, value })
       .onConflictDoUpdate({ target: metaTable.key, set: { value } })
       .run();
+  }
+
+  /** 歌词缓存(可随时清空重取) */
+  getLyrics(key: string): string | null {
+    const row = this.sqlite.prepare('SELECT json FROM lyrics_cache WHERE key = ?').get(key) as { json: string } | undefined;
+    return row?.json ?? null;
+  }
+
+  setLyrics(key: string, json: string) {
+    this.sqlite.prepare('INSERT OR REPLACE INTO lyrics_cache (key, json, updated_at) VALUES (?, ?, ?)').run(key, json, Date.now());
+    this.sqlite.prepare('DELETE FROM lyrics_cache WHERE key NOT IN (SELECT key FROM lyrics_cache ORDER BY updated_at DESC LIMIT 1000)').run();
   }
 
   /** 全量重建 memory 索引(索引可随时重建,不做增量同步) */

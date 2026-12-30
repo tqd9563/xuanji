@@ -20,6 +20,8 @@ import type {
   UsageRange,
   UsageReport,
   LoginStatusReport,
+  LyricsReport,
+  NcmLoginState,
   NowPlayingReport,
   WeeklyUsageReport,
   WeeklyDraft,
@@ -145,6 +147,8 @@ export const api = {
   usage: (range: UsageRange = 'today') => get<UsageReport>(`/api/usage?range=${range}`),
   loginStatus: () => get<LoginStatusReport>('/api/login-status'),
   nowPlaying: () => get<NowPlayingReport>('/api/now-playing'),
+  lyrics: () => get<LyricsReport>('/api/now-playing/lyrics'),
+  ncmLogin: () => get<{ state: NcmLoginState }>('/api/now-playing/login'),
   weeklyUsage: () => get<WeeklyUsageReport>('/api/weekly-usage'),
   // ---------- 待办 ----------
   todos: () => get<{ todos: Todo[] }>('/api/todos'),

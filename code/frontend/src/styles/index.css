@@ -340,14 +340,57 @@ button.sb-item:hover { background: var(--hover); color: var(--ink); }
 .xj-np-eq i { width: 2px; height: 100%; border-radius: 1px; background: currentColor; transform: scaleY(.25); transform-origin: bottom; animation: xj-np-eq 1.1s ease-in-out infinite alternate; }
 .xj-np-eq i:nth-child(2) { animation-duration: .8s; animation-delay: -.5s; } .xj-np-eq i:nth-child(3) { animation-duration: 1.3s; animation-delay: -.9s; } .xj-np-eq i:nth-child(4) { animation-duration: .95s; animation-delay: -.2s; }
 @keyframes xj-np-eq { 0% { transform: scaleY(.25); } 45% { transform: scaleY(.8); } 70% { transform: scaleY(.45); } 100% { transform: scaleY(1); } }
-.xj-np[data-paused] .xj-np-eq i { animation: none; }
+.xj-np-eq[data-still] i { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .xj-np-t, .xj-np-eq i { animation: none; }
-  .xj-np:not([data-paused]) .xj-np-eq i { transform: scaleY(0.6); }
+  .xj-np-eq:not([data-still]) i { transform: scaleY(0.6); }
 }
 /* 窄窗先收歌手,再整枚让位给需要处置的指标 */
 @media (max-width: 1360px) { .xj-np-a { display: none; } .xj-np-t { max-width: 140px; } }
 @media (max-width: 1260px) { .xj-np, .xj-np + .sb-sep { display: none; } }
+/* 状态栏歌词:单行,放不下时由 WAAPI 横向滚动(NowPlaying.tsx) */
+.xj-np-ly { flex: 0 1 340px; }
+.xj-lb { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--ink); }
+.xj-lb > span { display: inline-block; animation: xj-lb-in 260ms var(--ease); }
+.xj-lb[data-over] { mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 14px), transparent); }
+.xj-lb i { font-style: normal; color: var(--muted); margin-left: 12px; }
+.xj-np[data-paused] .xj-lb { color: var(--muted); }
+@keyframes xj-lb-in { from { opacity: 0; transform: translateY(6px); } }
+/* 侧栏歌词:菜单与底栏之间,纵向滚动 */
+.xj-ls { position: fixed; left: 0; z-index: calc(var(--z-sticky) + 1); display: flex; flex-direction: column; opacity: var(--ls-op, 1); transition: opacity 200ms var(--ease); }
+.xj-ls.over { z-index: 61; } /* 看板娘是 60 */
+.xj-ls-head { flex: none; display: flex; gap: 10px; padding: 6px 16px 8px 22px; }
+.xj-ls-head .xj-np-eq { margin-top: 4px; color: var(--muted); }
+.xj-ls-head > div { min-width: 0; }
+.xj-ls-head :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xj-ls-head b { font-size: 0.8125rem; font-weight: 600; color: var(--ink); }
+.xj-ls-head small { font-size: 0.75rem; color: var(--muted); }
+.xj-ls-body { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, transparent, #000 20%, #000 80%, transparent); }
+.xj-ls-body::-webkit-scrollbar { display: none; }
+.xj-ls-body ol { list-style: none; margin: 0; padding: 0 14px 0 22px; }
+/* 上下各留半屏,首句与末句也能居中 */
+.xj-ls-body:not([data-static]) ol::before, .xj-ls-body:not([data-static]) ol::after { content: ""; display: block; height: 50vh; }
+.xj-ls-body li { width: 87%; padding: 8px 0; font-size: 0.8125rem; line-height: 1.45; color: var(--ink); opacity: 0.5; overflow-wrap: anywhere;
+  transform-origin: 0 50%; transition: opacity 400ms var(--ease), transform 400ms var(--ease); }
+.xj-ls-body li span { display: block; font-size: 0.75rem; }
+.xj-ls-body li[data-near] { opacity: 0.72; }
+.xj-ls-body li[aria-current] { opacity: 1; font-weight: 600; transform: scale(1.14); }
+.xj-ls-body li[aria-current] span { font-weight: 400; }
+.xj-ls-body[data-static] { mask-image: linear-gradient(to bottom, #000 82%, transparent); }
+.xj-ls-body[data-static] li { opacity: 0.8; }
+.xj-ls-body .xj-ls-note { font-size: 0.75rem; color: var(--muted); }
+/* 底下是看板娘或壁纸时:非当前句提亮,并用底色描边保可读 */
+:is(.xj-ls.over, body.wall-glass .xj-ls) li { opacity: 0.78; }
+:is(.xj-ls.over, body.wall-glass .xj-ls) li[data-near] { opacity: 0.88; }
+:is(.xj-ls.over, body.wall-glass .xj-ls) li[aria-current] { opacity: 1; }
+:is(.xj-ls.over, body.wall-glass .xj-ls) small { color: color-mix(in oklab, var(--ink) 80%, var(--muted)); }
+.xj-ls.over, body.wall-on .xj-ls { text-shadow: 0 0 3px var(--bg), 0 0 8px var(--bg), 0 1px 2px var(--bg); }
+.l2d-stage canvas { transition: opacity 300ms var(--ease); }
+.l2d-stage.l2d-dim canvas { opacity: 0.25; }
+/* 她开口说话时气泡正好落在歌词上:歌词先让开 */
+.l2d-stage.l2d-dim:has(.l2d-bubble) ~ .xj-ls { opacity: 0.12; }
+@media (prefers-reduced-motion: reduce) { .xj-lb > span { animation: none; } .xj-ls-body li { transition: none; } }
 
 /* ============ 仪表盘 ============ */
 .dash-now { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: 16px; margin-bottom: 16px; }
