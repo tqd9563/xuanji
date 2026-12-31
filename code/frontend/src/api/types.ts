@@ -844,3 +844,10 @@ export interface LyricsReport {
 }
 
 export type NcmLoginState = 'ok' | 'auth' | 'missing' | 'error';
+
+/** 正在播放歌曲的红心;liked 为 null = 认不准是曲库里哪一条,不显示 */
+export interface SongLikeReport {
+  title: string | null;
+  artist: string | null;
+  liked: boolean | null;
+}

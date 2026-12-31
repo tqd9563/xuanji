@@ -11,6 +11,8 @@
 | GET | /api/login-status | Claude 登录状态:到期时间、登录方式、会话是否报过认证失败(不含账号信息) |
 | GET | /api/now-playing | 网易云音乐正在播放的歌名、歌手、专辑与播放/暂停;没有可显示的返回 `song: null`。变化经 /ws 推送 `scope: now-playing`。`position` 是应答时刻的位置与速率,页面自行往后推算 |
 | GET | /api/now-playing/lyrics | 当前这首的歌词(原文 / 翻译 / 罗马音,逐句时间),经 ncm-cli 联网查询并落库缓存;`synced: false` = 不能按时间滚动 |
+| GET | /api/now-playing/like | 当前这首是否已红心;`liked: null` = 曲库有多个同名条目且认不准,界面不显示 |
+| PUT | /api/now-playing/like | 加 / 取消红心:`{title, artist, liked}`,会改动用户的网易云红心歌单;与正在播放的不是同一首返回 409,网易云未确认返回 502 |
 | GET | /api/now-playing/login | ncm-cli 登录状态:`ok` / `auth`(未登录)/ `missing`(未安装或未配置)/ `error` |
 | GET | /api/health | 健康检查:CLI 版本、daemon 状态、数据目录可达性 |
 | GET | /api/dashboard | 仪表盘聚合:需处理/运行中会话、统计条、时间线、7 日热力、Token 成本树 |

@@ -31,6 +31,7 @@ import { isUsageRange, usageReport, type UsageRange } from '../services/usage.js
 import { loginStatus } from '../services/login-status.js';
 import { LyricsService } from '../services/lyrics.js';
 import { nowPlaying } from '../services/now-playing.js';
+import { SongLikeService } from '../services/song-like.js';
 import { activeWeeklySampler, weeklyUsageReport } from '../services/weekly-usage.js';
 import { weeklyReview } from '../services/weekly-review.js';
 import { startWeeklyDraft } from '../services/weekly-draft.js';
@@ -114,6 +115,24 @@ export function createApi(
     const { song } = nowPlaying.report();
     const r = song ? await lyrics.find(song) : { status: 'none' as const, synced: false, clip: false, lines: [] };
     return c.json({ title: song?.title ?? null, artist: song?.artist ?? null, ...r });
+  });
+  // 红心:同样只认正在播放的这一首。改动要带上页面上看到的歌名歌手,换歌后才到的点击一律拒绝,免得改到下一首
+  const likes = new SongLikeService();
+  api.get('/now-playing/like', async (c) => {
+    const { song } = nowPlaying.report();
+    return c.json({ title: song?.title ?? null, artist: song?.artist ?? null, liked: song && (await likes.get(song)) });
+  });
+  api.put('/now-playing/like', async (c) => {
+    const b = (await c.req.json().catch(() => ({}))) as { title?: unknown; artist?: unknown; liked?: unknown };
+    const { song } = nowPlaying.report();
+    if (typeof b.liked !== 'boolean') return c.json({ error: '缺少 liked' }, 400);
+    if (!song || b.title !== song.title || (b.artist ?? null) !== song.artist) return c.json({ error: '已经换歌了' }, 409);
+    try {
+      const liked = await likes.set(song, b.liked);
+      return liked === b.liked ? c.json({ liked }) : c.json({ error: '网易云没有确认这次操作' }, 502);
+    } catch {
+      return c.json({ error: '网易云没有响应' }, 502);
+    }
   });
   api.get('/now-playing/login', async (c) => c.json({ state: await lyrics.login() }));
 

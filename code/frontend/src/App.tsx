@@ -15,7 +15,7 @@ import { formatCombo, matchKey } from '@/lib/keymap';
 import { TabBar, mobileTabOf, type MobileTab } from '@/components/TabBar';
 import { SideLyrics } from '@/components/SideLyrics';
 import { StatusBar } from '@/components/StatusBar';
-import { useLyrics, useNowPlaying, useSideRegion } from '@/lib/lyrics';
+import { useLyrics, useNowPlaying, useSideRegion, useSongLike } from '@/lib/lyrics';
 import { MoreMenu } from '@/components/MoreMenu';
 import { Dashboard } from '@/views/Dashboard';
 import { Projects } from '@/views/Projects';
@@ -63,6 +63,7 @@ export default function App() {
   const localPrefs = useLocalPrefs();
   const song = useNowPlaying();
   const lyrics = useLyrics(song, localPrefs.lyrics !== 'off');
+  const like = useSongLike(song, toast);
   // 侧栏放得下才算「显示在侧栏」;放不下时状态栏照旧显示歌名
   const sideRegion = useSideRegion(localPrefs.lyrics === 'side' && !!song);
   const lyricsOverGirl = !!sideRegion && !!lyrics?.lines.length && live2d.enabled && live2d.side === 'left';
@@ -223,7 +224,7 @@ export default function App() {
     <div className="app">
       <div id="wall" aria-hidden="true" style={wallUrl ? { backgroundImage: `url("${wallUrl}")` } : undefined} />
       <Live2dStage state={live2d} dim={lyricsOverGirl} />
-      {song && sideRegion && <SideLyrics song={song} lyrics={lyrics} region={sideRegion} over={lyricsOverGirl} />}
+      {song && sideRegion && <SideLyrics song={song} lyrics={lyrics} like={like} region={sideRegion} over={lyricsOverGirl} />}
       <aside className="sidebar">
         <div className="brand">
           {/* 璇玑玉璧剪影,1:1 还原获批原型 wiki/design/prototype.html(feat(design) 48d1935);
@@ -299,7 +300,7 @@ export default function App() {
 
       <main className="main">
         {/* 外壳家具:挂在所有 <section class="view"> 之外,切视图时不重挂载(见 DESIGN.md §5) */}
-        <StatusBar health={health} reviewCount={reviewCount} onGoReview={() => nav('dashboard')} song={sideRegion ? null : song} lyrics={localPrefs.lyrics === 'bar' ? lyrics : null} />
+        <StatusBar health={health} reviewCount={reviewCount} onGoReview={() => nav('dashboard')} song={sideRegion ? null : song} lyrics={localPrefs.lyrics === 'bar' ? lyrics : null} like={like} />
 
         <section className={cn('view', isShown('dashboard') && 'active')}>
           {isShown('dashboard') && <Dashboard onGoSession={goSession} />}

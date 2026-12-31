@@ -5,9 +5,10 @@
 import { checkLogin, fetchLyric, NcmError, searchSongs, type NcmFailure, type NcmLyric, type NcmSong } from '../adapters/ncm-cli.js';
 import type { LyricLine, LyricsReport } from '../types.js';
 
-export interface LyricsQuery {
+export interface SongQuery {
   title: string;
   artist: string | null;
+  album?: string | null;
   /** 秒 */
   duration: number | null;
 }
@@ -18,23 +19,31 @@ export interface LyricsCache {
 }
 
 /** 时长差在此以内才认为是同一个版本,可以按时间滚动 */
-const SAME_VERSION_SEC = 3;
+export const SAME_VERSION_SEC = 3;
 /** 会员歌的试听片段:系统报的时长约 30 秒,而曲库里是完整时长 */
 const CLIP_MAX_SEC = 61;
 /** 没找到 / 出错的结果只在内存里短暂记住,避免页面反复来问时重复请求 */
 const MISS_TTL_MS = 10 * 60_000;
 const FAIL_TTL_MS = 60_000;
 
-const norm = (s: string) => s.toLowerCase().replace(/\s+/g, '');
+export const norm = (s: string) => s.toLowerCase().replace(/\s+/g, '');
+
+export const songKeyword = (q: SongQuery) => [q.title, q.artist].filter(Boolean).join(' ');
+
+/** 歌名一致、歌手对上任意一位的条目 */
+export function sameSong(q: SongQuery, songs: NcmSong[]): NcmSong[] {
+  const t = norm(q.title);
+  // 整串或按分隔符拆开后逐个比对,必须全等:「Beast」不能认成「Beasty」
+  const names = q.artist ? new Set([q.artist, ...q.artist.split(/[/&,、;]/)].map(norm).filter(Boolean)) : null;
+  return songs.filter((s) => norm(s.name) === t && (!names || s.artists.some((x) => names.has(norm(x)))));
+}
 
 /**
  * 候选按可信度排序:歌名须一致,歌手对上任意一位(系统可能只报其中一位)。
  * 有时长对得上的就只要这些(差得少的在前);都对不上(试听片段、改版)就信搜索排序。
  */
-export function rankSongs(q: LyricsQuery, songs: NcmSong[]): NcmSong[] {
-  const t = norm(q.title);
-  const a = q.artist ? norm(q.artist) : null;
-  const same = songs.filter((s) => norm(s.name) === t && (!a || s.artists.some((x) => a.includes(norm(x)) || norm(x).includes(a))));
+export function rankSongs(q: SongQuery, songs: NcmSong[]): NcmSong[] {
+  const same = sameSong(q, songs);
   const d = q.duration;
   if (d === null) return same;
   const gap = (s: NcmSong) => Math.abs(s.duration - d);
@@ -82,7 +91,7 @@ export class LyricsService {
     private now: () => number = Date.now,
   ) {}
 
-  async find(q: LyricsQuery): Promise<Found> {
+  async find(q: SongQuery): Promise<Found> {
     const key = [norm(q.title), norm(q.artist ?? ''), Math.round(q.duration ?? 0)].join('|');
     const hit = this.recent.get(key);
     if (hit && this.now() < hit.until) return hit.r;
@@ -119,8 +128,8 @@ export class LyricsService {
     this.recent.set(key, { until: this.now() + ttl, r });
   }
 
-  private async lookup(q: LyricsQuery): Promise<Found> {
-    const songs = rankSongs(q, await this.ncm.searchSongs([q.title, q.artist].filter(Boolean).join(' ')));
+  private async lookup(q: SongQuery): Promise<Found> {
+    const songs = rankSongs(q, await this.ncm.searchSongs(songKeyword(q)));
     for (const song of songs.slice(0, MAX_TRIES)) {
       const raw = await this.ncm.fetchLyric(song.id);
       const { lines, timed } = toLines(raw);

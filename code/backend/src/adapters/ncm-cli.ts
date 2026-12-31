@@ -1,5 +1,5 @@
 /**
- * 网易云官方 CLI(ncm-cli)—— 只用它的只读查询:搜歌、取歌词、查登录。
+ * 网易云官方 CLI(ncm-cli)—— 搜歌、取歌词、查登录;唯一的写操作是加 / 取消红心,只由用户点击触发。
  * 它装在璇玑所用的那份 Node 的全局目录里,且入口是 `env node` 脚本;launchd 环境的 PATH 不可靠,
  * 故直接用当前 Node 执行它,不依赖 PATH。
  */
@@ -18,6 +18,10 @@ export interface NcmSong {
   artists: string[];
   /** 秒 */
   duration: number;
+  /** 明文数字 id */
+  originalId: number;
+  album: string;
+  liked: boolean | null;
 }
 
 export interface NcmLyric {
@@ -80,13 +84,24 @@ export async function searchSongs(keyword: string, exec: NcmExec = defaultExec):
   return (records as Obj[]).flatMap((r) => {
     const artists = (Array.isArray(r.fullArtists) ? r.fullArtists : Array.isArray(r.artists) ? r.artists : []) as Obj[];
     if (!str(r.id) || !str(r.name)) return [];
-    return [{ id: str(r.id), name: str(r.name), artists: artists.map((a) => str(a?.name)).filter(Boolean), duration: Number(r.duration) / 1000 || 0 }];
+    return [{ id: str(r.id), name: str(r.name), artists: artists.map((a) => str(a?.name)).filter(Boolean), duration: Number(r.duration) / 1000 || 0, originalId: Number(r.originalId) || 0, album: str((r.album as Obj | null)?.name), liked: typeof r.liked === 'boolean' ? r.liked : null }];
   });
 }
 
 export async function fetchLyric(id: string, exec: NcmExec = defaultExec): Promise<NcmLyric> {
   const d = dataOf(await exec(['song', 'lyric', '--songId', id, ...INTENT]));
   return { lyric: str(d.lyric), trans: str(d.transLyric), roma: str(d.romalrc), text: str(d.txtLyric), none: d.noLyric === true || d.pureMusic === true };
+}
+
+/** true = 明确成功;false = 输出看不出成败,由调用方回读确认 */
+export async function setSongLiked(id: string, on: boolean, exec: NcmExec = defaultExec): Promise<boolean> {
+  const out = await exec(['song', on ? 'like' : 'dislike', '--songId', id, '--userInput', on ? '红心正在播放的歌曲' : '取消红心正在播放的歌曲']);
+  try {
+    const d = JSON.parse(out) as Obj;
+    return d.code === 200 || d.success === true;
+  } catch {
+    return false;
+  }
 }
 
 export async function checkLogin(exec: NcmExec = defaultExec): Promise<'ok' | NcmFailure> {

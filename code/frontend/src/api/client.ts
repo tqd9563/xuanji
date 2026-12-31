@@ -23,6 +23,7 @@ import type {
   LyricsReport,
   NcmLoginState,
   NowPlayingReport,
+  SongLikeReport,
   WeeklyUsageReport,
   WeeklyDraft,
   WeeklyReview,
@@ -148,6 +149,8 @@ export const api = {
   loginStatus: () => get<LoginStatusReport>('/api/login-status'),
   nowPlaying: () => get<NowPlayingReport>('/api/now-playing'),
   lyrics: () => get<LyricsReport>('/api/now-playing/lyrics'),
+  songLike: () => get<SongLikeReport>('/api/now-playing/like'),
+  setSongLike: (title: string, artist: string | null, liked: boolean) => mutate<{ liked: boolean }>('/api/now-playing/like', 'PUT', { title, artist, liked }),
   ncmLogin: () => get<{ state: NcmLoginState }>('/api/now-playing/login'),
   weeklyUsage: () => get<WeeklyUsageReport>('/api/weekly-usage'),
   // ---------- 待办 ----------

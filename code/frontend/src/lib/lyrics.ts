@@ -1,5 +1,5 @@
 /** 正在播放与歌词的数据和计时;界面见 components/NowPlaying.tsx、SideLyrics.tsx */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, subscribeChanges } from '@/api/client';
 import type { LyricLine, LyricsReport, NowPlayingSong } from '@/api/types';
 import { usePoll } from '@/lib/hooks';
@@ -90,6 +90,69 @@ export function useActiveLine(song: LiveSong, lyrics: LyricsReport | null): numb
     };
   }, [song, lyrics]);
   return idx;
+}
+
+export interface SongLike {
+  liked: boolean;
+  toggle: () => void;
+}
+
+/** 当前歌的红心;认不准或查不到时为 null(不显示)。换歌与切回页面时重查 */
+export function useSongLike(song: LiveSong | null, onError: (msg: string) => void): SongLike | null {
+  const [got, setGot] = useState<{ key: string; liked: boolean | null } | null>(null);
+  const busy = useRef(false);
+  const key = song && songKey(song);
+  useEffect(() => {
+    if (!key) return;
+    let dead = false;
+    let t = 0;
+    const load = (retry: boolean) => {
+      api.songLike().then(
+        (r) => {
+          // 点击还没落定时,查询结果可能是旧的,不拿它覆盖
+          if (dead || busy.current || songKey(r) !== key) return;
+          setGot({ key, liked: r.liked });
+          // 刚换歌时客户端可能还没写下播放缓存,少一条线索;稍后再认一次
+          if (r.liked === null && retry) t = window.setTimeout(load, 6000, false);
+        },
+        () => undefined,
+      );
+    };
+    t = window.setTimeout(load, SETTLE_MS, true);
+    const onShow = () => {
+      if (document.hidden) return;
+      clearTimeout(t);
+      t = window.setTimeout(load, SETTLE_MS, false);
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      dead = true;
+      clearTimeout(t);
+      document.removeEventListener('visibilitychange', onShow);
+    };
+  }, [key]);
+
+  if (!song || !got || got.key !== key || got.liked === null) return null;
+  const liked = got.liked;
+  return {
+    liked,
+    toggle: () => {
+      if (busy.current) return;
+      busy.current = true;
+      const to = !liked;
+      const put = (v: boolean) => setGot((g) => (g?.key === key ? { key, liked: v } : g));
+      put(to); // 先变后发,失败再退回
+      api
+        .setSongLike(song.title, song.artist, to)
+        .catch(() => {
+          put(liked);
+          onError(to ? '加红心失败,已恢复' : '取消红心失败,已恢复');
+        })
+        .finally(() => {
+          busy.current = false;
+        });
+    },
+  };
 }
 
 export function prefersCalm(): boolean {

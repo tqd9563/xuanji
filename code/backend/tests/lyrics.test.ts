@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { checkLogin, classifyFailure, fetchLyric, NcmError, searchSongs, type NcmLyric, type NcmSong } from '../src/adapters/ncm-cli.js';
 import { LyricsService, parseLrc, rankSongs, toLines } from '../src/services/lyrics.js';
 
-const s = (o: Partial<NcmSong>): NcmSong => ({ id: 'X', name: '夜航灯', artists: ['示例乐队'], duration: 200, ...o });
+const s = (o: Partial<NcmSong>): NcmSong => ({ id: 'X', name: '夜航灯', artists: ['示例乐队'], duration: 200, originalId: 1, album: '近海', liked: false, ...o });
 const q = { title: '夜航灯', artist: '示例乐队', duration: 200 };
 const lyr = (o: Partial<NcmLyric> = {}): NcmLyric => ({ lyric: '[00:01.00]第一句\n[00:05.50]第二句', trans: '', roma: '', text: '', none: false, ...o });
 
@@ -14,7 +14,7 @@ describe('ncm-cli 输出', () => {
   });
   it('搜索与歌词解析;非 200 或非 JSON 抛出分类后的错误', async () => {
     const ok = JSON.stringify({ code: 200, data: { records: [{ id: 'A', name: 'n', duration: 1500, fullArtists: [{ name: 'x' }, { name: 'y' }] }, { name: '缺 id' }] } });
-    expect(await searchSongs('k', async () => ok)).toEqual([{ id: 'A', name: 'n', artists: ['x', 'y'], duration: 1.5 }]);
+    expect(await searchSongs('k', async () => ok)).toEqual([{ id: 'A', name: 'n', artists: ['x', 'y'], duration: 1.5, originalId: 0, album: '', liked: null }]);
     expect(await fetchLyric('A', async () => JSON.stringify({ code: 200, data: { lyric: 'L', noLyric: true, transLyric: null } }))).toEqual({ lyric: 'L', trans: '', roma: '', text: '', none: true });
     await expect(searchSongs('k', async () => '请先登录')).rejects.toMatchObject({ kind: 'auth' });
     await expect(searchSongs('k', async () => '{"code":500,"message":"请求总量超限"}')).rejects.toMatchObject({ kind: 'error' });
@@ -33,6 +33,11 @@ describe('rankSongs', () => {
   it('歌手对上任意一位即可,大小写与空格不计', () => {
     expect(rankSongs({ ...q, title: 'Late Train', artist: 'THE Examples' }, [s({ name: 'late  train', artists: ['Other', 'The Examples'] })])).toHaveLength(1);
     expect(rankSongs({ ...q, artist: '甲/乙' }, [s({ artists: ['乙'] })])).toHaveLength(1);
+  });
+  it('歌手名只是互相包含的不算同一人;名字本身带分隔符的仍能对上', () => {
+    expect(rankSongs({ ...q, artist: 'Beast' }, [s({ artists: ['Beasty'] })])).toEqual([]);
+    expect(rankSongs({ ...q, artist: 'Beasty' }, [s({ artists: ['Beast'] })])).toEqual([]);
+    expect(rankSongs({ ...q, artist: 'Simon & Garfunkel' }, [s({ artists: ['Simon & Garfunkel'] })])).toHaveLength(1);
   });
   it('歌名或歌手不一致就不认,宁可没有歌词', () => {
     expect(rankSongs(q, [s({ name: '夜航灯(伴奏)' }), s({ artists: ['别人'] })])).toEqual([]);

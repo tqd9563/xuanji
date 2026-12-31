@@ -6,16 +6,17 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { LyricsReport } from '@/api/types';
-import { PlayingBars } from '@/components/NowPlaying';
-import { prefersCalm, useActiveLine, type LiveSong, type SideRegion } from '@/lib/lyrics';
+import { LikeButton, PlayingBars } from '@/components/NowPlaying';
+import { prefersCalm, useActiveLine, type LiveSong, type SideRegion, type SongLike } from '@/lib/lyrics';
 import { useLocalPrefs } from '@/lib/prefs';
 
 /** 手动翻看后,停手多久回到当前句 */
 const RESUME_MS = 3000;
 
-export function SideLyrics({ song, lyrics, region, over }: {
+export function SideLyrics({ song, lyrics, like, region, over }: {
   song: LiveSong;
   lyrics: LyricsReport | null;
+  like: SongLike | null;
   region: SideRegion;
   /** 与左下的看板娘重叠:抬到她前面并加重描边 */
   over: boolean;
@@ -77,6 +78,7 @@ export function SideLyrics({ song, lyrics, region, over }: {
           <b>{song.title}</b>
           {song.artist && <small>{song.artist}</small>}
         </div>
+        <LikeButton like={like} />
       </header>
       {lines.length > 0 && (
         <div
