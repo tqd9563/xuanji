@@ -356,12 +356,21 @@ button.sb-item:hover { background: var(--hover); color: var(--ink); }
 .xj-lb i { font-style: normal; color: var(--muted); margin-left: 12px; }
 .xj-np[data-paused] .xj-lb { color: var(--muted); }
 @keyframes xj-lb-in { from { opacity: 0; transform: translateY(6px); } }
+/* 红心:24px 点击区,图标 14px */
+.xj-like { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -2px -5px -2px 0; border-radius: var(--r-s); color: var(--muted); cursor: pointer; transition: background 150ms var(--ease), color 150ms var(--ease); }
+.xj-like:hover { background: var(--hover); color: var(--ink); }
+.xj-like svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; transition: transform 200ms var(--ease); }
+.xj-like[aria-pressed="true"] { color: var(--ink); }
+.xj-like[aria-pressed="true"] svg { fill: currentColor; }
+.xj-like:active svg { transform: scale(0.82); }
+.xj-ls-head .xj-like { margin: -3px -6px 0 auto; }
+@media (prefers-reduced-motion: reduce) { .xj-like svg { transition: none; } }
 /* 侧栏歌词:菜单与底栏之间,纵向滚动 */
 .xj-ls { position: fixed; left: 0; z-index: calc(var(--z-sticky) + 1); display: flex; flex-direction: column; opacity: var(--ls-op, 1); transition: opacity 200ms var(--ease); }
 .xj-ls.over { z-index: 61; } /* 看板娘是 60 */
 .xj-ls-head { flex: none; display: flex; gap: 10px; padding: 6px 16px 8px 22px; }
 .xj-ls-head .xj-np-eq { margin-top: 4px; color: var(--muted); }
-.xj-ls-head > div { min-width: 0; }
+.xj-ls-head > div { min-width: 0; flex: 1; }
 .xj-ls-head :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .xj-ls-head b { font-size: 0.8125rem; font-weight: 600; color: var(--ink); }
 .xj-ls-head small { font-size: 0.75rem; color: var(--muted); }

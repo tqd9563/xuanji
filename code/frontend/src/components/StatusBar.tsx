@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { SbIcon } from '@/components/SbIcon';
 import { NowPlaying } from '@/components/NowPlaying';
 import type { LyricsReport } from '@/api/types';
-import type { LiveSong } from '@/lib/lyrics';
+import type { LiveSong, SongLike } from '@/lib/lyrics';
 import { LoginWidget } from '@/components/LoginStatus';
 import { SysmonWidgets } from '@/components/Sysmon';
 import { TerminalIndicator } from '@/components/Terminal';
@@ -56,6 +56,7 @@ export function StatusBar({
   onGoReview,
   song,
   lyrics,
+  like,
 }: {
   health: { cli: string | null } | null;
   reviewCount: number;
@@ -63,6 +64,7 @@ export function StatusBar({
   /** null = 没在播放,或侧栏已经显示了这首歌 */
   song: LiveSong | null;
   lyrics: LyricsReport | null;
+  like: SongLike | null;
 }) {
   const daemonOk = !!health?.cli;
   // 终端只对本机直连开放;手机 / Tailscale 访问时整枚不渲染(不留分隔线)
@@ -72,7 +74,7 @@ export function StatusBar({
   // 从左到右排列;每项 null 表示此刻无话可说,整枚不渲染
   const widgets: (ReactNode | null)[] = [
     // 最左:整条右对齐,歌名变长变短时只有它自己动,右侧各枚位置不变
-    song ? <NowPlaying key="np" song={song} lyrics={lyrics} /> : null,
+    song ? <NowPlaying key="np" song={song} lyrics={lyrics} like={like} /> : null,
     // 系统监控(内存 + CPU 两枚指示共用一个弹窗锚点);两项都关时整枚消失
     <SysmonWidgets key="sysmon" />,
     termLocal ? <TerminalIndicator key="term" shortcut={termKey} /> : null,

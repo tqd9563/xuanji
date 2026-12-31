@@ -1,11 +1,11 @@
 /**
  * 状态栏「正在播放」(DESIGN.md「正在播放」)。1:1 还原获批原型
  * wiki/design/prototype-now-playing.html(跳动条)与 prototype-lyrics.html(状态栏歌词)。
- * 只在有歌可显示时由 StatusBar 渲染;只展示,不可点。
+ * 与 prototype-now-playing-like.html(红心)。只在有歌可显示时由 StatusBar 渲染;除红心外只展示,不可点。
  */
 import { useLayoutEffect, useRef } from 'react';
 import type { LyricsReport } from '@/api/types';
-import { positionAt, prefersCalm, useActiveLine, type LiveSong } from '@/lib/lyrics';
+import { positionAt, prefersCalm, useActiveLine, type LiveSong, type SongLike } from '@/lib/lyrics';
 import { useLocalPrefs } from '@/lib/prefs';
 
 export function PlayingBars({ playing }: { playing: boolean }) {
@@ -19,8 +19,20 @@ export function PlayingBars({ playing }: { playing: boolean }) {
   );
 }
 
+/** 实心 / 空心靠形状区分;不用红色——红色在本项目只表示出错 */
+export function LikeButton({ like }: { like: SongLike | null }) {
+  if (!like) return null;
+  return (
+    <button className="xj-like" aria-pressed={like.liked} aria-label="红心" title={like.liked ? '已红心,点击取消' : '加红心'} onClick={like.toggle}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 20.3 4.2 12.6a4.9 4.9 0 0 1 0-7 4.9 4.9 0 0 1 6.9 0l.9.9.9-.9a4.9 4.9 0 0 1 6.9 0 4.9 4.9 0 0 1 0 7z" />
+      </svg>
+    </button>
+  );
+}
+
 /** lyrics 非空且可滚动时显示当前句,否则显示歌名 */
-export function NowPlaying({ song, lyrics }: { song: LiveSong; lyrics: LyricsReport | null }) {
+export function NowPlaying({ song, lyrics, like }: { song: LiveSong; lyrics: LyricsReport | null; like: SongLike | null }) {
   const { title, artist, album, playing } = song;
   const detail = [artist, album].filter(Boolean).join(' · ');
   const idx = useActiveLine(song, lyrics);
@@ -41,6 +53,7 @@ export function NowPlaying({ song, lyrics }: { song: LiveSong; lyrics: LyricsRep
           {artist && <span className="xj-np-a"> – {artist}</span>}
         </span>
       )}
+      <LikeButton like={like} />
     </span>
   );
 }

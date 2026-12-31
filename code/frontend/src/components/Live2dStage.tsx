@@ -250,7 +250,8 @@ function Stage({ state, dim }: { state: Live2dState; dim?: boolean }) {
     const onDown = (e: PointerEvent): void => {
       const m = modelRef.current;
       const app = appRef.current;
-      if (!m || !app) return;
+      // 红心叠在她身上时,点的是红心不是她
+      if (!m || !app || (e.target instanceof Element && e.target.closest('.xj-like'))) return;
       const r = app.view.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
       if (!hitsModel(m, app.view, r, e.clientX, e.clientY, maskRef.current)) return;
@@ -266,7 +267,8 @@ function Stage({ state, dim }: { state: Live2dState; dim?: boolean }) {
     const onClick = (e: MouseEvent): void => {
       const m = modelRef.current;
       const app = appRef.current;
-      if (!m || !app) return;
+      // 红心叠在她身上时,点的是红心不是她
+      if (!m || !app || (e.target instanceof Element && e.target.closest('.xj-like'))) return;
       const r = app.view.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
       if (!hitsModel(m, app.view, r, e.clientX, e.clientY, maskRef.current)) return;
