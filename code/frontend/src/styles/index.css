@@ -368,16 +368,17 @@ button.sb-item:hover { background: var(--hover); color: var(--ink); }
 .xj-ls-body { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   mask-image: linear-gradient(to bottom, transparent, #000 20%, #000 80%, transparent); }
 .xj-ls-body::-webkit-scrollbar { display: none; }
-.xj-ls-body ol { list-style: none; margin: 0; padding: 0 14px 0 22px; }
-/* 上下各留半屏,首句与末句也能居中 */
-.xj-ls-body:not([data-static]) ol::before, .xj-ls-body:not([data-static]) ol::after { content: ""; display: block; height: 50vh; }
+.xj-ls-body ol { list-style: none; margin: 0; padding: 6px 14px 6px 22px; }
+/* 首尾不垫空白:开头几句在原位高亮,唱到中间才滚。到顶 / 到底的那一侧不渐隐,否则首句、末句是糊的 */
+.xj-ls-body[data-edge="top"] { mask-image: linear-gradient(to bottom, #000 80%, transparent); }
+.xj-ls-body[data-edge="bottom"] { mask-image: linear-gradient(to bottom, transparent, #000 20%); }
+.xj-ls-body[data-edge="both"] { mask-image: none; }
 .xj-ls-body li { width: 87%; padding: 8px 0; font-size: 0.8125rem; line-height: 1.45; color: var(--ink); opacity: 0.5; overflow-wrap: anywhere;
   transform-origin: 0 50%; transition: opacity 400ms var(--ease), transform 400ms var(--ease); }
 .xj-ls-body li span { display: block; font-size: 0.75rem; }
 .xj-ls-body li[data-near] { opacity: 0.72; }
 .xj-ls-body li[aria-current] { opacity: 1; font-weight: 600; transform: scale(1.14); }
 .xj-ls-body li[aria-current] span { font-weight: 400; }
-.xj-ls-body[data-static] { mask-image: linear-gradient(to bottom, #000 82%, transparent); }
 .xj-ls-body[data-static] li { opacity: 0.8; }
 .xj-ls-body .xj-ls-note { font-size: 0.75rem; color: var(--muted); }
 /* 底下是看板娘或壁纸时:非当前句提亮,并用底色描边保可读 */

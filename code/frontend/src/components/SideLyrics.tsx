@@ -27,6 +27,15 @@ export function SideLyrics({ song, lyrics, region, over }: {
   const lines = lyrics?.status === 'ok' ? lyrics.lines : [];
   const synced = !!lyrics?.synced;
 
+  /** 标出已到顶 / 到底的一侧,那一侧不做渐隐 */
+  const markEdge = useCallback(() => {
+    const b = scroller.current;
+    if (!b) return;
+    const top = b.scrollTop < 4;
+    const bottom = b.scrollTop + b.clientHeight > b.scrollHeight - 4;
+    b.dataset.edge = top && bottom ? 'both' : top ? 'top' : bottom ? 'bottom' : 'none';
+  }, []);
+
   const center = useCallback((smooth: boolean) => {
     const b = scroller.current;
     if (!b) return;
@@ -40,7 +49,8 @@ export function SideLyrics({ song, lyrics, region, over }: {
     clearTimeout(resume.current);
     resume.current = 0;
     center(false);
-  }, [lyrics, lyricsTrans, lyricsRoma, region, center]);
+    markEdge();
+  }, [lyrics, lyricsTrans, lyricsRoma, region, center, markEdge]);
   useEffect(() => {
     if (synced && !resume.current) center(true);
   }, [idx, synced, center]);
@@ -76,6 +86,7 @@ export function SideLyrics({ song, lyrics, region, over }: {
           tabIndex={0}
           role="region"
           aria-label="歌词"
+          onScroll={markEdge}
           onWheel={browse}
           onTouchMove={browse}
           onKeyDown={browse}
